@@ -2340,8 +2340,10 @@ function updatePreview(){
   else if(remaining <= stop * 0.4) status = '<span class="tp-warn">⚠ Perto do STOP: faltam '+fmtBRL(remaining)+'</span>';
   else status = 'Faltam '+fmtBRL(remaining)+' até o STOP';
   const candidate = {contratos: c, setup: val('tSetup'), seguiuPlano: val('tSeguiuPlano')};
+  const risco = num('tRiscoPlanejado');
+  const rTxt = risco > 0 ? ' · ' + (r/risco).toLocaleString('pt-BR',{maximumFractionDigits:2}) + 'R' : '';
   const warnings = disciplineWarnings(date, candidate).filter(function(w){ return w.text.indexOf('Checklist') !== 0; });
-  el.innerHTML = '<div class="tp-main">Resultado desta operação: <b class="'+sgnCls(r)+'">'+signedBRL(r)+'</b></div>'
+  el.innerHTML = '<div class="tp-main">Resultado desta operação: <b class="'+sgnCls(r)+'">'+signedBRL(r)+rTxt+'</b></div>'
     + '<div class="tp-sub">Dia após esta operação: <b class="'+sgnCls(after)+'">'+signedBRL(after)+'</b> · '+status+'</div>'
     + warnings.map(function(w){ return '<div class="tp-sub tp-warn">⚠ ' + esc(w.text) + '</div>'; }).join('');
 }
@@ -2787,6 +2789,8 @@ function tradeRow(t, date){
   if(t.erro) bits.push(esc(t.erro));
   if(t.emocao) bits.push(esc(t.emocao));
   if(t.hora) bits.push(esc(t.hora));
+  if(Number(t.riscoPlanejado) > 0) bits.push((tNet(t)/Number(t.riscoPlanejado)).toLocaleString('pt-BR',{maximumFractionDigits:2}) + 'R');
+  if(t.screenshotPath) bits.push('<button type="button" class="link-btn" onclick="openTradeScreenshot(\'' + esc(t.screenshotPath) + '\')">print</button>');
   return '<div class="trade-row">'
     + '<div class="trade-main">'
     + '<div class="trade-head-line"><span class="trade-ativo">'+esc(t.ativo)+'</span><span class="dir-badge '+dirCls+'">'+dir+'</span></div>'
@@ -2842,6 +2846,11 @@ function tradeForm(t, date){
     + '<div class="field"><label>Erro principal (opcional)</label><select id="tErro"><option value="">—</option>'
     + ['Antecipou entrada','Overtrade','Aumentou a mão','Saiu cedo','Operou notícia','Fora do setup','Vingança / emocional','Outro'].map(function(e){ return '<option'+(t.erro===e?' selected':'')+'>'+e+'</option>'; }).join('')
     + '</select></div></div>'
+    + '<div class="row2">'
+    + '<div class="field"><label>Risco planejado (R$)</label><input type="number" step="any" min="0" id="tRiscoPlanejado" value="'+iv(t.riscoPlanejado)+'" placeholder="ex: 100" oninput="updatePreview()"></div>'
+    + '<div class="field"><label>Print do gráfico (opcional)</label><input type="file" id="tScreenshot" accept="image/*">'
+    + (t.screenshotPath ? '<div class="hint">Print já anexado. Envie outro para substituir.</div>' : '<div class="hint">A imagem é comprimida e guardada na sua conta.</div>') + '</div>'
+    + '</div>'
     + '<div class="field"><label>Notas (opcional)</label><textarea id="tNotas" placeholder="o que motivou a entrada e a saída">'+esc(t.notas||'')+'</textarea></div>'
     + '<div class="btn-row">'
     + (edit
@@ -3662,6 +3671,11 @@ function renderEvolucao(){
     + '<div class="evo-2col">'
     + '<section class="block"><h2>Adesão ao plano</h2>' + renderAgrupado(s.allTrades, function(t){ return t.seguiuPlano === 'sim' ? 'Seguiu o plano' : (t.seguiuPlano === 'nao' ? 'Fora do plano' : 'Não informado'); }, 'Marque se seguiu o plano ao registrar operações.', ['Seguiu o plano','Fora do plano','Não informado']) + '</section>'
     + '<section class="block"><h2>Por erro principal</h2>' + renderAgrupado(s.allTrades.filter(function(t){ return t.erro; }), function(t){ return t.erro; }, 'Marque o erro principal quando houver.') + '</section>'
+    + '</div>'
+    + '<div class="evo-3col">'
+    + '<section class="block"><h2>Por emoção</h2>' + renderAgrupado(s.allTrades, function(t){ return t.emocao || 'Não informado'; }, 'Marque a emoção ao registrar operações.') + '</section>'
+    + '<section class="block"><h2>Por direção</h2>' + renderAgrupado(s.allTrades, function(t){ return t.direcao === 'venda' ? 'Venda' : 'Compra'; }, 'Registre operações para ver compra e venda.', ['Compra','Venda']) + '</section>'
+    + '<section class="block"><h2>Por contratos</h2>' + renderAgrupado(s.allTrades, function(t){ return hasVal(t.contratos) ? String(t.contratos) + ' contrato(s)' : 'Não informado'; }, 'Informe contratos ao registrar operações.') + '</section>'
     + '</div>';
 
   html += '<div class="evo-2col">'
@@ -3789,6 +3803,7 @@ function cleanTrade(t){
     resultado: r,
     setup: impStr(t.setup, 100), emocao: impStr(t.emocao, 30), notas: impStr(t.notas, 2000),
     seguiuPlano: ['sim','nao'].indexOf(t.seguiuPlano) >= 0 ? t.seguiuPlano : '', erro: impStr(t.erro, 60),
+    riscoPlanejado: impNum(t.riscoPlanejado), screenshotPath: impStr(t.screenshotPath, 300),
     criadoEm: impStr(t.criadoEm, 40)
   };
   if(['WIN','WDO','Forex','Outro'].indexOf(t.classe) >= 0) out.classe = t.classe;
@@ -4006,8 +4021,38 @@ function readTradeFields(origAtivo){
     entrada: num('tEntrada'), saida: num('tSaida'),
     resultado: parseFloat(resultadoRaw),
     setup: val('tSetup'), emocao: val('tEmocao'), notas: val('tNotas'), hora: val('tHora'),
-    seguiuPlano: val('tSeguiuPlano'), erro: val('tErro')
+    seguiuPlano: val('tSeguiuPlano'), erro: val('tErro'), riscoPlanejado: num('tRiscoPlanejado')
   };
+}
+
+async function uploadTradeScreenshot(tradeId){
+  const input = document.getElementById('tScreenshot');
+  const file = input && input.files && input.files[0];
+  if(!file) return null;
+  if(!sbClient || !currentUser){
+    showToast('Entre na sua conta para anexar o print. A operação será salva sem imagem.');
+    return null;
+  }
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise(function(res){ canvas.toBlob(res, 'image/jpeg', 0.82); });
+  if(!blob) throw new Error('Não foi possível comprimir a imagem.');
+  const path = currentUser.id + '/' + tradeId + '.jpg';
+  const { error } = await sbClient.storage.from('trade-screenshots')
+    .upload(path, blob, { contentType: 'image/jpeg', upsert: true });
+  if(error) throw error;
+  return path;
+}
+async function openTradeScreenshot(path){
+  if(!sbClient || !currentUser){ showToast('Entre na sua conta para ver o print.'); return; }
+  const { data, error } = await sbClient.storage.from('trade-screenshots')
+    .createSignedUrl(path, 3600);
+  if(error || !data){ showToast('Não foi possível abrir o print.'); return; }
+  window.open(data.signedUrl, '_blank', 'noopener');
 }
 async function addTrade(){
   const f = readTradeFields(null);
@@ -4025,6 +4070,10 @@ async function addTrade(){
   }
   state.disciplineAck = null;
   const trade = Object.assign({ id: 'tr_'+Date.now()+'_'+Math.floor(Math.random()*1000) }, f, { criadoEm: new Date().toISOString() });
+  try{
+    const screenshotPath = await uploadTradeScreenshot(trade.id);
+    if(screenshotPath) trade.screenshotPath = screenshotPath;
+  }catch(e){ console.error(e); showToast('Operação salva, mas o print não foi enviado.'); }
   const existing = days[date] || {date:date, rotina:{}, diario:'', trades:[]};
   const trades = (existing.trades||[]).concat([trade]);
   const updated = Object.assign({}, existing, {date:date, trades:trades, updatedAt:new Date().toISOString()});
@@ -4050,6 +4099,10 @@ async function saveTradeEdit(){
   const newDate = val('tData') || et.date;
   const now = new Date().toISOString();
   const edited = Object.assign({}, orig, f, { editadoEm: now });
+  try{
+    const screenshotPath = await uploadTradeScreenshot(orig.id);
+    if(screenshotPath) edited.screenshotPath = screenshotPath;
+  }catch(e){ console.error(e); showToast('Operação salva, mas o print não foi enviado.'); }
   state.editTrade = null;
   if(newDate === et.date){
     const trades = (oldDay.trades||[]).map(function(t){ return t.id===et.id ? edited : t; });
