@@ -95,6 +95,7 @@ async function sendToSubscriptions(subscriptions: any[], payload: unknown) {
         await admin.from("push_subscriptions").delete().eq("id", sub.id);
         removed++;
       } else {
+        console.error("web-push failed", { status: status || null });
         errors.push(String(error?.message || error || "push error"));
       }
     }
@@ -334,6 +335,7 @@ Deno.serve(async (req) => {
         tag: "economic-alerts-test",
         data: { url: "https://thefelipecustodio.github.io/foccus-trading1/" },
       });
+      if (!result.sent) return json({ ok: false, error: "push not delivered", ...result }, 409);
       return json({ ok: true, ...result });
     }
 
