@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Foccus Trading">
+  <rect width="512" height="512" fill="#0f1216"/>
+  <circle cx="256" cy="256" r="154" fill="#17130e" stroke="#c8962e" stroke-width="16"/>
+  <path d="M214 168h112M214 168v176M214 248h88" fill="none" stroke="#d9a441" stroke-width="34" stroke-linecap="square"/>
+</svg>
