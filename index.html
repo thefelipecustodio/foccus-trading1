@@ -730,10 +730,10 @@
   .economic-calendar-head h2{ margin-bottom:4px; }
   .economic-calendar-sub{ margin:0 0 12px; color:var(--text-dim); font-size:12.5px; line-height:1.45; }
   .economic-calendar-badge{ flex:none; border:1px solid rgba(200,150,46,.45); border-radius:999px; padding:4px 8px; color:var(--gold); font-size:11px; font-weight:800; white-space:nowrap; }
-  .economic-calendar-widget{ width:100%; height:520px; overflow:hidden; border:1px solid var(--border); border-radius:10px; background:var(--bg-subtle); }
+  .economic-calendar-widget{ width:auto; max-width:calc(100% - 38px); min-width:0; height:520px; overflow:hidden; border:1px solid var(--border); border-radius:10px; background:var(--bg-subtle); box-sizing:border-box; }
   .economic-calendar-widget .tradingview-widget-container,
   .economic-calendar-widget .tradingview-widget-container__widget,
-  .economic-calendar-widget iframe{ width:100% !important; height:100% !important; }
+  .economic-calendar-widget iframe{ width:100% !important; min-width:0 !important; max-width:100% !important; height:100% !important; }
   .economic-calendar-loading{ display:grid; place-items:center; height:100%; padding:24px; color:var(--text-dim); font-size:13px; text-align:center; }
   .economic-calendar-links{ display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
   .economic-calendar-links a{ flex:1 1 140px; text-align:center; }
@@ -2053,10 +2053,6 @@ function economicCalendarCardHtml(){
     + '<p class="economic-calendar-sub">Brasil e Estados Unidos · relevância média e alta (2 e 3 estrelas), para acompanhar o que pode mexer com WIN e WDO.</p></div>'
     + '<span class="economic-calendar-badge">★★ / ★★★</span></div>'
     + '<div id="economicCalendarWidget" class="economic-calendar-widget" aria-label="Calendário econômico do Brasil e dos Estados Unidos">'
-    + '<div class="economic-calendar-loading">Carregando calendário econômico…</div></div>'
-    + '<div class="economic-calendar-links">'
-    + '<a class="btn btn-ghost cal-link" href="'+infoMoneyLinkUrl('mini-indice-hoje-futuro-ibovespa', contratoWin())+'" target="_blank" rel="noopener noreferrer">WIN no InfoMoney ↗</a>'
-    + '<a class="btn btn-ghost cal-link" href="'+wdoLinkHoje()+'" target="_blank" rel="noopener noreferrer">WDO no InfoMoney ↗</a>'
     + '</div>'
     + '<div class="economic-calendar-source">Calendário fornecido pelo <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a>. Confira o horário e a divulgação antes de operar.</div>'
     + '</section>';
@@ -3452,18 +3448,6 @@ function renderSettings(){
     + '<input type="number" step="any" id="cfgStop" value="'+stopDiario()+'" style="flex:1;min-width:0">'
     + '<button class="btn btn-primary" onclick="saveStop()">Salvar</button></div>'
     + '<div class="hint">Perda máxima aceita no dia. Ao atingir, o painel alerta e destaca no calendário.</div></div>';
-  html += '<div class="row2">'
-    + '<div class="field"><label>Contrato WIN (InfoMoney)</label><input type="text" id="cfgWin" value="'+esc(contratoWin())+'" placeholder="winz26"></div>'
-    + '<div class="field"><label>Contrato WDO (InfoMoney)</label><input type="text" id="cfgWdo" value="'+esc(contratoWdo())+'" placeholder="wdoz26"></div>'
-    + '</div>'
-    + '<div class="field"><button class="btn btn-primary" onclick="saveContratos()">Salvar contratos</button>'
-    + '<div class="hint">Atualize na virada de vencimento (ex.: winz26 → wing27).</div></div>';
-  { const cur = getCfg().wdoLinkDia; const curUrl = (cur && cur.data===todayStr()) ? cur.url : '';
-  html += '<div class="field"><label>Link do WDO de hoje (InfoMoney)</label><div class="btn-row">'
-    + '<input type="text" id="cfgWdoLink" value="'+esc(curUrl)+'" placeholder="Cole o link da página do WDO de hoje" style="flex:1;min-width:0">'
-    + '<button class="btn btn-primary" onclick="saveWdoLink()">Salvar</button></div>'
-    + '<div class="hint">Sem link salvo para hoje, o botão abre a seção de Mercados do InfoMoney.</div></div>'; }
-  html += '<div class="field"><label>Custo por contrato (R$)</label><div class="btn-row">'
     + '<input type="number" step="any" id="cfgCusto" value="'+(getCfg().custoContrato!=null ? getCfg().custoContrato : 0)+'" style="flex:1;min-width:0">'
     + '<button class="btn btn-primary" onclick="saveCusto()">Salvar</button></div>'
     + '<div class="hint">Corretagem + emolumentos por contrato (ida e volta). Deixe 0 para não descontar.</div></div>';
