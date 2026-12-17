@@ -745,6 +745,13 @@
   .economic-alerts-copy span{ display:block; margin-top:2px; color:var(--text-dim); font-size:12px; line-height:1.4; }
   .economic-alerts-actions{ display:flex; flex:none; gap:8px; }
   @media (max-width:520px){ .economic-alerts{ align-items:stretch; flex-direction:column; } .economic-alerts-actions .btn{ flex:1; } }
+  .discipline-alert{ margin:0 0 14px; padding:12px 14px; border:1px solid var(--accent); border-radius:10px; background:var(--bg-subtle); }
+  .discipline-alert b{ display:block; margin-bottom:4px; }
+  .discipline-alert span{ display:block; color:var(--text-dim); font-size:13px; line-height:1.45; }
+  .discipline-alert.danger{ border-color:#d64545; }
+  .plan-summary{ display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 12px; }
+  .plan-chip{ padding:4px 8px; border:1px solid var(--border); border-radius:999px; color:var(--text-dim); font-size:12px; }
+  .plan-chip b{ color:var(--text); }
   @media (max-width:640px){ .economic-calendar-widget{ height:560px; } }
 
   /* ===== Forms & Buttons ===== */
@@ -2274,7 +2281,7 @@ function saveStop(){
   render();
 }
 function stopSquareHtml(date){
-  const stop = stopDiario();
+  const stop = stopDoDia(date);
   const info = calDayInfo(date);
   const loss = Math.max(0, -info.total);
   const pct = Math.min(100, loss / stop * 100);
@@ -2326,14 +2333,17 @@ function updatePreview(){
     if(orig) before -= tNet(orig);
   }
   const after = before + r;
-  const stop = stopDiario();
+  const stop = stopDoDia(date);
   const remaining = stop + Math.min(0, after);
   let status;
   if(remaining <= 0) status = '<span class="neg">⛔ STOP atingido com esta operação</span>';
   else if(remaining <= stop * 0.4) status = '<span class="tp-warn">⚠ Perto do STOP: faltam '+fmtBRL(remaining)+'</span>';
   else status = 'Faltam '+fmtBRL(remaining)+' até o STOP';
+  const candidate = {contratos: c, setup: val('tSetup'), seguiuPlano: val('tSeguiuPlano')};
+  const warnings = disciplineWarnings(date, candidate).filter(function(w){ return w.text.indexOf('Checklist') !== 0; });
   el.innerHTML = '<div class="tp-main">Resultado desta operação: <b class="'+sgnCls(r)+'">'+signedBRL(r)+'</b></div>'
-    + '<div class="tp-sub">Dia após esta operação: <b class="'+sgnCls(after)+'">'+signedBRL(after)+'</b> · '+status+'</div>';
+    + '<div class="tp-sub">Dia após esta operação: <b class="'+sgnCls(after)+'">'+signedBRL(after)+'</b> · '+status+'</div>'
+    + warnings.map(function(w){ return '<div class="tp-sub tp-warn">⚠ ' + esc(w.text) + '</div>'; }).join('');
 }
 const CHECK_ITENS = ['Devocional','Leitura','Oração','Café','Plano do dia escrito'];
 const DIARIO_PROMPTS = ['O que fiz bem','O que errei','Emoção do dia','Plano para amanhã'];
@@ -2370,6 +2380,111 @@ function cleanChecklist(c){
   return out;
 }
 function checkDone(c, i){ const k = CHECK_ITENS[i]; return (k in c) ? !!c[k] : !!c[i]; }
+
+function planoDia(date){
+  const cfg = getCfg();
+  const saved = (((days[date] || {}).rotina || {}).plano) || {};
+  const pick = function(key, fallback){ return saved[key] != null && saved[key] !== '' ? saved[key] : fallback; };
+  return {
+    meta: Number(pick('meta', cfg.metaDiaria)) > 0 ? Number(pick('meta', cfg.metaDiaria)) : null,
+    stop: Number(pick('stop', cfg.stopDiario)) > 0 ? Number(pick('stop', cfg.stopDiario)) : STOP_PADRAO,
+    maxOps: Number(pick('maxOps', cfg.maxOpsDia)) > 0 ? Number(pick('maxOps', cfg.maxOpsDia)) : null,
+    maxContratos: Number(pick('maxContratos', cfg.maxContratos)) > 0 ? Number(pick('maxContratos', cfg.maxContratos)) : null,
+    horaParar: String(pick('horaParar', cfg.horaParar) || ''),
+    setups: String(pick('setups', cfg.setupsPermitidos) || ''),
+    salvoEm: saved.salvoEm || ''
+  };
+}
+function stopDoDia(date){ return planoDia(date).stop; }
+function disciplineWarnings(date, candidate){
+  const plan = planoDia(date);
+  const day = days[date] || {};
+  const trades = day.trades || [];
+  const info = calDayInfo(date);
+  const warnings = [];
+  const checklist = day.checklist || {};
+  const done = CHECK_ITENS.filter(function(_, i){ return checkDone(checklist, i); }).length;
+  if(date === todayStr() && !trades.length && done < CHECK_ITENS.length){
+    warnings.push({level:'warn', text:'Checklist pré-trading incompleto: ' + done + '/' + CHECK_ITENS.length + '.'});
+  }
+  const loss = Math.max(0, -info.total);
+  const stopPct = plan.stop ? loss / plan.stop * 100 : 0;
+  if(stopPct >= 100) warnings.push({level:'danger', text:'STOP do dia atingido. Encerre o pregão.'});
+  else if(stopPct >= 90) warnings.push({level:'danger', text:'Você já usou ' + Math.round(stopPct) + '% do STOP. Faltam ' + fmtBRL(plan.stop - loss) + '.'});
+  else if(stopPct >= 70) warnings.push({level:'warn', text:'Você já usou ' + Math.round(stopPct) + '% do STOP. Reduza o risco.'});
+  if(plan.meta && info.total >= plan.meta) warnings.push({level:'warn', text:'Meta do dia atingida (' + signedBRL(info.total) + '). Proteja o resultado.'});
+  if(plan.maxOps && trades.length >= plan.maxOps) warnings.push({level:'danger', text:'Limite de ' + plan.maxOps + ' operações atingido.'});
+  const lastTwo = trades.slice(-2);
+  if(lastTwo.length === 2 && lastTwo.every(function(t){ return tNet(t) < 0; })){
+    warnings.push({level:'warn', text:'Duas perdas seguidas. Faça uma pausa antes da próxima operação.'});
+  }
+  if(date === todayStr() && plan.horaParar){
+    const now = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date());
+    if(now >= plan.horaParar) warnings.push({level:'danger', text:'Horário de parar atingido (' + plan.horaParar + ').'});
+  }
+  if(candidate){
+    if(plan.maxContratos && Number(candidate.contratos) > plan.maxContratos){
+      warnings.push({level:'danger', text:'Contratos acima do plano: máximo ' + plan.maxContratos + '.'});
+    }
+    const allowed = plan.setups.split(',').map(function(x){ return x.trim().toLowerCase(); }).filter(Boolean);
+    if(allowed.length && candidate.setup && allowed.indexOf(String(candidate.setup).trim().toLowerCase()) < 0){
+      warnings.push({level:'warn', text:'Setup fora do plano do dia: ' + candidate.setup + '.'});
+    }
+    if(candidate.seguiuPlano === 'nao'){
+      warnings.push({level:'warn', text:'Você marcou que esta operação não seguiu o plano.'});
+    }
+  }
+  return warnings;
+}
+function disciplineAlertHtml(date){
+  const warnings = disciplineWarnings(date);
+  if(!warnings.length) return '';
+  const danger = warnings.some(function(w){ return w.level === 'danger'; });
+  return '<div class="discipline-alert' + (danger ? ' danger' : '') + '" role="alert"><b>'
+    + (danger ? '⛔ Disciplina e risco' : '⚠ Disciplina e risco') + '</b>'
+    + warnings.map(function(w){ return '<span>' + esc(w.text) + '</span>'; }).join('') + '</div>';
+}
+function planoDiaHtml(date){
+  const plan = planoDia(date);
+  const info = calDayInfo(date);
+  const chips = [
+    plan.meta ? 'Meta <b>' + fmtBRL(plan.meta) + '</b>' : '',
+    'STOP <b>' + fmtBRL(plan.stop) + '</b>',
+    plan.maxOps ? 'Ops <b>' + info.n + '/' + plan.maxOps + '</b>' : '',
+    plan.maxContratos ? 'Máx. <b>' + plan.maxContratos + ' contratos</b>' : '',
+    plan.horaParar ? 'Parar <b>' + esc(plan.horaParar) + '</b>' : ''
+  ].filter(Boolean);
+  let html = '<section class="block"><h2 class="sec-h">' + secTitle('planoDia','Plano do dia · disciplina e risco') + '</h2>';
+  if(!isCollapsed('planoDia')){
+    html += '<div class="plan-summary">' + chips.map(function(c){ return '<span class="plan-chip">' + c + '</span>'; }).join('') + '</div>';
+    html += '<div class="row2">'
+      + '<div class="field"><label>Meta do dia (R$)</label><input type="number" step="any" min="0" id="planMeta" value="' + (plan.meta || '') + '" placeholder="ex: 300"></div>'
+      + '<div class="field"><label>STOP do dia (R$)</label><input type="number" step="any" min="0" id="planStop" value="' + plan.stop + '"></div>'
+      + '</div><div class="row3">'
+      + '<div class="field"><label>Máx. operações</label><input type="number" step="1" min="0" id="planMaxOps" value="' + (plan.maxOps || '') + '" placeholder="ex: 3"></div>'
+      + '<div class="field"><label>Máx. contratos</label><input type="number" step="any" min="0" id="planMaxContratos" value="' + (plan.maxContratos || '') + '" placeholder="ex: 2"></div>'
+      + '<div class="field"><label>Parar às</label><input type="time" id="planHoraParar" value="' + esc(plan.horaParar) + '"></div>'
+      + '</div>'
+      + '<div class="field"><label>Setups permitidos (separados por vírgula)</label><input type="text" id="planSetups" value="' + esc(plan.setups) + '" placeholder="ex: rompimento, pullback"></div>'
+      + '<button type="button" class="btn btn-primary btn-block" onclick="savePlanoDia()">Salvar plano do dia</button>'
+      + '<div class="hint">O plano vale para este dia e vira padrão para os próximos. Alertas em 70%, 90% e 100% do STOP.</div>';
+  }
+  return html + '</section>';
+}
+async function savePlanoDia(){
+  const plan = {
+    meta: num('planMeta'), stop: num('planStop'), maxOps: num('planMaxOps'),
+    maxContratos: num('planMaxContratos'), horaParar: val('planHoraParar'),
+    setups: val('planSetups').trim(), salvoEm: new Date().toISOString()
+  };
+  if(!(plan.stop > 0)){ showToast('Informe um STOP maior que zero.'); return; }
+  setCfg({metaDiaria: plan.meta, stopDiario: plan.stop, maxOpsDia: plan.maxOps,
+    maxContratos: plan.maxContratos, horaParar: plan.horaParar, setupsPermitidos: plan.setups});
+  const existing = days[state.selectedDate] || {};
+  const checklist = Object.assign({}, existing.checklist || {}, {'Plano do dia escrito': true});
+  await quickSave({rotina: {plano: plan}, checklist: checklist});
+  showToast('Plano do dia salvo.');
+}
 function checklistHtml(date){
   const d = days[date] || {};
   const c = d.checklist || {};
@@ -2606,7 +2721,7 @@ function renderHoje(){
   const d = days[state.selectedDate] || {rotina:{}, diario:'', trades:[]};
   const trades = d.trades || [];
 
-  let html = backupAvisoHtml();
+  let html = backupAvisoHtml() + disciplineAlertHtml(state.selectedDate);
 
   /* Top 3-column overview deck */
   html += '<div class="home-top-grid">'
@@ -2646,6 +2761,7 @@ function renderHoje(){
 
   /* Right column: Checklist + Mercado Hoje links */
   html += '<div>';
+  html += planoDiaHtml(state.selectedDate);
   html += checklistHtml(state.selectedDate);
   html += economicCalendarCardHtml();
   html += '</div>';
@@ -2667,6 +2783,8 @@ function tradeRow(t, date){
   if(hasVal(t.contratos)) bits.push(t.contratos + (Number(t.contratos)===1 ? ' contrato' : ' contratos'));
   if(hasVal(t.pontos)) bits.push(fmtPts(t.pontos));
   if(t.setup) bits.push(esc(t.setup));
+  if(t.seguiuPlano) bits.push(t.seguiuPlano === 'sim' ? 'seguiu o plano' : 'fora do plano');
+  if(t.erro) bits.push(esc(t.erro));
   if(t.emocao) bits.push(esc(t.emocao));
   if(t.hora) bits.push(esc(t.hora));
   return '<div class="trade-row">'
@@ -2718,6 +2836,12 @@ function tradeForm(t, date){
     + emocoes.map(function(e){ return '<option'+(t.emocao===e?' selected':'')+'>'+e+'</option>'; }).join('') + '</select></div>'
     + '<div class="field"><label>Horário (opcional)</label><input type="time" id="tHora" value="'+esc(t.hora||'')+'"></div>'
     + '</div>'
+    + '<div class="row2">'
+    + '<div class="field"><label>Seguiu o plano?</label><select id="tSeguiuPlano" onchange="updatePreview()"><option value="">—</option>'
+    + oo('sim','Sim',t.seguiuPlano||'') + oo('nao','Não',t.seguiuPlano||'') + '</select></div>'
+    + '<div class="field"><label>Erro principal (opcional)</label><select id="tErro"><option value="">—</option>'
+    + ['Antecipou entrada','Overtrade','Aumentou a mão','Saiu cedo','Operou notícia','Fora do setup','Vingança / emocional','Outro'].map(function(e){ return '<option'+(t.erro===e?' selected':'')+'>'+e+'</option>'; }).join('')
+    + '</select></div></div>'
     + '<div class="field"><label>Notas (opcional)</label><textarea id="tNotas" placeholder="o que motivou a entrada e a saída">'+esc(t.notas||'')+'</textarea></div>'
     + '<div class="btn-row">'
     + (edit
@@ -3534,6 +3658,10 @@ function renderEvolucao(){
     + '<section class="block"><h2>Por ativo</h2>' + renderPorAtivo(s.allTrades) + '</section>'
     + '<section class="block"><h2>Por setup</h2>' + renderAgrupado(s.allTrades, setupKey, 'Registre operações com setup para ver o resultado por setup.') + '</section>'
     + '<section class="block"><h2>Por horário</h2>' + renderAgrupado(s.allTrades, function(t){ return faixaHora(t) || 'Sem horário'; }, 'Registre operações para ver o resultado por horário.', ORDEM_FAIXAS.concat(['Sem horário'])) + '</section>'
+    + '</div>'
+    + '<div class="evo-2col">'
+    + '<section class="block"><h2>Adesão ao plano</h2>' + renderAgrupado(s.allTrades, function(t){ return t.seguiuPlano === 'sim' ? 'Seguiu o plano' : (t.seguiuPlano === 'nao' ? 'Fora do plano' : 'Não informado'); }, 'Marque se seguiu o plano ao registrar operações.', ['Seguiu o plano','Fora do plano','Não informado']) + '</section>'
+    + '<section class="block"><h2>Por erro principal</h2>' + renderAgrupado(s.allTrades.filter(function(t){ return t.erro; }), function(t){ return t.erro; }, 'Marque o erro principal quando houver.') + '</section>'
     + '</div>';
 
   html += '<div class="evo-2col">'
@@ -3660,6 +3788,7 @@ function cleanTrade(t){
     entrada: impNum(t.entrada), saida: impNum(t.saida),
     resultado: r,
     setup: impStr(t.setup, 100), emocao: impStr(t.emocao, 30), notas: impStr(t.notas, 2000),
+    seguiuPlano: ['sim','nao'].indexOf(t.seguiuPlano) >= 0 ? t.seguiuPlano : '', erro: impStr(t.erro, 60),
     criadoEm: impStr(t.criadoEm, 40)
   };
   if(['WIN','WDO','Forex','Outro'].indexOf(t.classe) >= 0) out.classe = t.classe;
@@ -3697,7 +3826,12 @@ function cleanDay(date, d){
     rotina: {
       horasTrading: impNum(r.horasTrading), sono: impNum(r.sono),
       humor: (humor!=null && humor>=1 && humor<=5) ? Math.round(humor) : null,
-      tarefas: impStr(r.tarefas, 300), horas99: impNum(r.horas99), ganho99: impNum(r.ganho99)
+      tarefas: impStr(r.tarefas, 300), horas99: impNum(r.horas99), ganho99: impNum(r.ganho99),
+      plano: (r.plano && typeof r.plano === 'object') ? {
+        meta: impNum(r.plano.meta), stop: impNum(r.plano.stop), maxOps: impNum(r.plano.maxOps),
+        maxContratos: impNum(r.plano.maxContratos), horaParar: impStr(r.plano.horaParar, 5),
+        setups: impStr(r.plano.setups, 300), salvoEm: impStr(r.plano.salvoEm, 40)
+      } : null
     },
     diario: impStr(d.diario, 20000),
     trades: (Array.isArray(d.trades) ? d.trades : []).slice(0, 500).map(cleanTrade).filter(Boolean),
@@ -3871,7 +4005,8 @@ function readTradeFields(origAtivo){
     contratos: num('tContratos'), pontos: num('tPontos'), valorPonto: num('tValorPonto'),
     entrada: num('tEntrada'), saida: num('tSaida'),
     resultado: parseFloat(resultadoRaw),
-    setup: val('tSetup'), emocao: val('tEmocao'), notas: val('tNotas'), hora: val('tHora')
+    setup: val('tSetup'), emocao: val('tEmocao'), notas: val('tNotas'), hora: val('tHora'),
+    seguiuPlano: val('tSeguiuPlano'), erro: val('tErro')
   };
 }
 async function addTrade(){
@@ -3879,15 +4014,16 @@ async function addTrade(){
   if(!f) return;
   const date = state.selectedDate;
   const dayTrades = (days[date] && days[date].trades) || [];
-  const dayNet = dayTrades.reduce(function(a,t){ return a + tNet(t); }, 0);
-  if(-dayNet >= stopDiario() && state.stopAckDate !== date){
-    state.stopAckDate = date;
-    clearTimeout(state.stopAckTimer);
-    state.stopAckTimer = setTimeout(function(){ state.stopAckDate = null; }, 5000);
-    showToast('STOP do dia atingido. Toque em Salvar de novo para confirmar.');
+  const warnings = disciplineWarnings(date, f).filter(function(w){ return w.text.indexOf('Checklist') !== 0; });
+  const ackKey = date + '|' + warnings.map(function(w){ return w.text; }).join('|');
+  if(warnings.length && state.disciplineAck !== ackKey){
+    state.disciplineAck = ackKey;
+    clearTimeout(state.disciplineTimer);
+    state.disciplineTimer = setTimeout(function(){ state.disciplineAck = null; }, 8000);
+    showToast(warnings[0].text + ' Toque em Salvar de novo para confirmar.');
     return;
   }
-  state.stopAckDate = null;
+  state.disciplineAck = null;
   const trade = Object.assign({ id: 'tr_'+Date.now()+'_'+Math.floor(Math.random()*1000) }, f, { criadoEm: new Date().toISOString() });
   const existing = days[date] || {date:date, rotina:{}, diario:'', trades:[]};
   const trades = (existing.trades||[]).concat([trade]);
