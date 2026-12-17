@@ -185,12 +185,49 @@ async function fetchCalendarEvents(): Promise<CalendarEvent[]> {
       },
     },
   );
-  if (!response.ok) {
-    if (cachedEvents.length) return cachedEvents;
-    throw new Error(`TradingView calendar HTTP ${response.status}`);
+  let events: CalendarEvent[] = [];
+  if (response.ok) {
+    const payload = await response.json();
+    events = Array.isArray(payload?.result) ? payload.result : [];
   }
-  const payload = await response.json();
-  const events = Array.isArray(payload?.result) ? payload.result : [];
+
+  if (!events.length) {
+    // Fallback: Forex Factory weekly feed (USD medium/high). The next-week
+    // feed is optional and may return 404; never fail the whole run for it.
+    const feeds = [
+      "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+      "https://nfs.faireconomy.media/ff_calendar_nextweek.json",
+    ];
+    const fallback: CalendarEvent[] = [];
+    for (const feed of feeds) {
+      try {
+        const feedResponse = await fetch(feed, {
+          headers: { accept: "application/json" },
+        });
+        if (!feedResponse.ok) continue;
+        const rows = await feedResponse.json();
+        if (!Array.isArray(rows)) continue;
+        for (const row of rows) {
+          if (row.country !== "USD") continue;
+          if (row.impact !== "Medium" && row.impact !== "High") continue;
+          fallback.push({
+            date: row.date,
+            title: row.title,
+            indicator: row.title,
+            country: "US",
+            importance: row.impact === "High" ? 1 : 0,
+            forecast: row.forecast || null,
+            previous: row.previous || null,
+          });
+        }
+      } catch (_) {
+        // Keep trying the other feed / cached events.
+      }
+    }
+    events = fallback;
+  }
+
+  if (!events.length && cachedEvents.length) return cachedEvents;
   await admin.from("economic_calendar_cache").upsert({
     id: 1,
     payload: events,
