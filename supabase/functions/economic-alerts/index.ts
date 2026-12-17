@@ -237,47 +237,102 @@ async function fetchCalendarEvents(): Promise<CalendarEvent[]> {
   return events;
 }
 
+function inQuietHours(sub: any, now = new Date()) {
+  if (!sub.quiet_start || !sub.quiet_end) return false;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(now);
+  const current = parts;
+  const start = String(sub.quiet_start).slice(0, 5);
+  const end = String(sub.quiet_end).slice(0, 5);
+  return start <= end ? current >= start && current < end : current >= start || current < end;
+}
+
 async function runAlerts() {
   const events = await fetchCalendarEvents();
   const now = Date.now();
-  const due: Array<{ event: CalendarEvent; lead: number }> = [];
-
-  for (const event of events) {
-    if (!["BR", "US"].includes(String(event.country || "").toUpperCase())) continue;
-    if (Number(event.importance) < 0) continue;
-    const date = eventDate(event);
-    if (!date) continue;
-    const minutes = (date.getTime() - now) / 60000;
-    if (minutes > 25 && minutes <= 35) due.push({ event, lead: 30 });
-    if (minutes > 0 && minutes <= 10) due.push({ event, lead: 5 });
-  }
-
-  if (!due.length) return { checked: events.length, due: 0, sent: 0 };
-
   const { data: subscriptions, error } = await admin
     .from("push_subscriptions")
-    .select("id, endpoint, p256dh, auth");
+    .select("id, endpoint, p256dh, auth, min_importance, countries, lead_minutes, quiet_start, quiet_end, daily_summary");
   if (error) throw error;
-  if (!subscriptions?.length) return { checked: events.length, due: due.length, sent: 0, subscriptions: 0 };
+  if (!subscriptions?.length) return { checked: events.length, due: 0, sent: 0, subscriptions: 0 };
 
   let sent = 0;
   let claimed = 0;
-  for (const item of due) {
-    const key = eventKey(item.event);
-    const { error: claimError } = await admin.from("economic_alerts_sent").insert({
-      event_key: key,
-      lead_minutes: item.lead,
-      event_at: eventDate(item.event)!.toISOString(),
-    });
-    if (claimError) continue;
-    claimed++;
-    const result = await sendToSubscriptions(
-      subscriptions,
-      notificationFor(item.event, item.lead),
-    );
-    sent += result.sent;
+  let dueCount = 0;
+
+  for (const event of events) {
+    const date = eventDate(event);
+    if (!date) continue;
+    const minutes = (date.getTime() - now) / 60000;
+    const lead = minutes > 25 && minutes <= 35 ? 30 : (minutes > 0 && minutes <= 10 ? 5 : null);
+    if (!lead) continue;
+    for (const sub of subscriptions) {
+      const countries = String(sub.countries || "BR,US").split(",");
+      const leads = String(sub.lead_minutes || "30,5").split(",").map(Number);
+      if (!countries.includes(String(event.country || "").toUpperCase())) continue;
+      if (Number(event.importance) < Number(sub.min_importance ?? 0)) continue;
+      if (!leads.includes(lead)) continue;
+      if (inQuietHours(sub)) continue;
+      dueCount++;
+      const key = eventKey(event) + "|" + sub.id;
+      const { error: claimError } = await admin.from("economic_alerts_sent").insert({
+        event_key: key,
+        lead_minutes: lead,
+        event_at: date.toISOString(),
+      });
+      if (claimError) continue;
+      claimed++;
+      const result = await sendToSubscriptions([sub], notificationFor(event, lead));
+      sent += result.sent;
+    }
   }
-  return { checked: events.length, due: due.length, claimed, sent, subscriptions: subscriptions.length };
+
+  // Resumo diário às 8h de Brasília para quem ativar.
+  const brt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hour12: false,
+  }).formatToParts(new Date());
+  const part = (type: string) => brt.find((x) => x.type === type)?.value || "";
+  if (part("hour") === "08" && Number(part("minute")) < 10) {
+    const today = `${part("year")}-${part("month")}-${part("day")}`;
+    const todays = events.filter((event) => {
+      const date = eventDate(event);
+      if (!date) return false;
+      const local = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+      }).format(date);
+      return local === today;
+    }).slice(0, 8);
+    for (const sub of subscriptions.filter((x: any) => x.daily_summary)) {
+      if (inQuietHours(sub)) continue;
+      const key = `daily-summary|${today}|${sub.id}`;
+      const { error: claimError } = await admin.from("economic_alerts_sent").insert({
+        event_key: key, lead_minutes: 5, event_at: new Date().toISOString(),
+      });
+      if (claimError) continue;
+      claimed++;
+      const lines = todays.length
+        ? todays.map((event) => {
+            const time = new Intl.DateTimeFormat("pt-BR", {
+              timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit",
+            }).format(eventDate(event)!);
+            return `${time} ${Number(event.importance) >= 1 ? "★★★" : "★★"} ${event.indicator || event.title}`;
+          }).join("\n")
+        : "Nenhuma notícia de 2 ou 3 estrelas hoje.";
+      const result = await sendToSubscriptions([sub], {
+        title: "Calendário econômico de hoje",
+        body: lines,
+        icon: "https://thefelipecustodio.github.io/foccus-trading1/icon.svg",
+        badge: "https://thefelipecustodio.github.io/foccus-trading1/icon.svg",
+        tag: `daily-summary-${today}`,
+        data: { url: "https://thefelipecustodio.github.io/foccus-trading1/" },
+      });
+      sent += result.sent;
+    }
+  }
+
+  return { checked: events.length, due: dueCount, claimed, sent, subscriptions: subscriptions.length };
 }
 
 async function authenticatedUser(req: Request) {
