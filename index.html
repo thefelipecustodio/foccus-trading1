@@ -2137,17 +2137,51 @@ async function refreshEconomicAlertsStatus(){
     }
   }catch(e){}
 }
+async function subscribeEconomicAlertsFresh(registration){
+  const keyResponse = await fetch(economicAlertsEndpoint('public-key'), {
+    headers: { apikey: SUPABASE_ANON_KEY }
+  });
+  if(!keyResponse.ok) throw new Error('Não foi possível preparar os alertas.');
+  const keyData = await keyResponse.json();
+  const existing = await registration.pushManager.getSubscription();
+  if(existing) await existing.unsubscribe();
+  const subscription = await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(keyData.publicKey)
+  });
+  const json = subscription.toJSON();
+  const { error } = await sbClient.from('push_subscriptions').upsert({
+    user_id: currentUser.id,
+    endpoint: json.endpoint,
+    p256dh: json.keys.p256dh,
+    auth: json.keys.auth,
+    user_agent: navigator.userAgent,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'endpoint' });
+  if(error) throw error;
+  return subscription;
+}
 async function toggleEconomicAlerts(){
   const button = document.getElementById('btnEconomicAlerts');
   if(!currentUser || !sbClient){ showToast('Entre na sua conta para ativar os alertas.'); return; }
+  if(button && button.disabled) return;
   if(button) button.disabled = true;
   try{
     const registration = await navigator.serviceWorker.ready;
     const existing = await registration.pushManager.getSubscription();
-    if(existing){
-      await sbClient.from('push_subscriptions').delete().eq('endpoint', existing.endpoint);
-      await existing.unsubscribe();
-      showToast('Alertas econômicos desativados neste aparelho.');
+    if(existing && Notification.permission === 'granted'){
+      const { data: saved } = await sbClient.from('push_subscriptions')
+        .select('id').eq('endpoint', existing.endpoint).maybeSingle();
+      if(saved){
+        await sbClient.from('push_subscriptions').delete().eq('endpoint', existing.endpoint);
+        await existing.unsubscribe();
+        showToast('Alertas econômicos desativados neste aparelho.');
+        return;
+      }
+      // Inscrição local órfã/expirada: recria do zero em vez de desativar.
+      await subscribeEconomicAlertsFresh(registration);
+      showToast('Alertas econômicos reativados neste aparelho.');
+      await testEconomicAlerts(true);
       return;
     }
     const permission = await Notification.requestPermission();
@@ -2155,25 +2189,7 @@ async function toggleEconomicAlerts(){
       showToast('Permissão de notificação não concedida.');
       return;
     }
-    const keyResponse = await fetch(economicAlertsEndpoint('public-key'), {
-      headers: { apikey: SUPABASE_ANON_KEY }
-    });
-    if(!keyResponse.ok) throw new Error('Não foi possível preparar os alertas.');
-    const keyData = await keyResponse.json();
-    const subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(keyData.publicKey)
-    });
-    const json = subscription.toJSON();
-    const { error } = await sbClient.from('push_subscriptions').upsert({
-      user_id: currentUser.id,
-      endpoint: json.endpoint,
-      p256dh: json.keys.p256dh,
-      auth: json.keys.auth,
-      user_agent: navigator.userAgent,
-      updated_at: new Date().toISOString()
-    }, { onConflict: 'endpoint' });
-    if(error) throw error;
+    await subscribeEconomicAlertsFresh(registration);
     showToast('Alertas econômicos ativados neste aparelho.');
     await testEconomicAlerts(true);
   }catch(error){
@@ -2184,7 +2200,7 @@ async function toggleEconomicAlerts(){
     refreshEconomicAlertsStatus();
   }
 }
-async function testEconomicAlerts(silent){
+async function testEconomicAlerts(silent, repaired){
   try{
     const { data } = await sbClient.auth.getSession();
     const token = data && data.session ? data.session.access_token : '';
@@ -2192,10 +2208,21 @@ async function testEconomicAlerts(silent){
       method: 'POST',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + token }
     });
-    if(!response.ok) throw new Error('test failed');
+    const result = await response.json().catch(function(){ return {}; });
+    if(!response.ok || !result.sent){
+      if(!repaired){
+        const registration = await navigator.serviceWorker.ready;
+        await subscribeEconomicAlertsFresh(registration);
+        return testEconomicAlerts(silent, true);
+      }
+      throw new Error('test failed');
+    }
     if(!silent) showToast('Notificação de teste enviada.');
   }catch(e){
+    console.error(e);
     if(!silent) showToast('Não foi possível enviar o teste agora.');
+  }finally{
+    refreshEconomicAlertsStatus();
   }
 }
 const STOP_PADRAO = 500;
