@@ -3758,6 +3758,10 @@ function renderBackup(){
     + '<div class="btn-row"><button class="btn btn-primary" style="flex:1" onclick="exportData()">Exportar JSON</button>'
     + '<button class="btn btn-ghost" style="flex:1" onclick="pickBackupFile()">Importar JSON</button></div>'
     + '<input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importFileChosen(this)">'
+    + '<div class="field" style="margin-top:14px"><label>Importar operações (Profit/corretora)</label>'
+    + '<div class="btn-row"><button class="btn btn-primary" style="flex:1" onclick="pickTradesFile()">Importar CSV / Excel</button></div>'
+    + '<div class="hint">Reconhece data, ativo, direção, contratos, pontos, resultado e horário. Duplicidades são ignoradas.</div>'
+    + '<input type="file" id="importTradesFile" accept=".csv,.tsv,.txt,.xlsx,.xls" style="display:none" onchange="importTradesChosen(this)"></div>'
     + '</section>';
 }
 async function exportData(){
@@ -3874,6 +3878,160 @@ function mergeDay(existing, inc){
     checklist: checklistMerged,
     updatedAt: new Date().toISOString()
   });
+}
+
+function pickTradesFile(){
+  const el = document.getElementById('importTradesFile');
+  if(el) el.click();
+}
+function normHeader(v){
+  return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+}
+function parseBrNumber(v){
+  if(typeof v === 'number') return v;
+  let t = String(v == null ? '' : v).trim().replace(/R\$/g,'').replace(/\s/g,'');
+  if(!t) return null;
+  if(t.indexOf(',') >= 0) t = t.replace(/\./g,'').replace(',','.');
+  const n = Number(t);
+  return isFinite(n) ? n : null;
+}
+function parseImportDate(v){
+  if(v instanceof Date && !isNaN(v)) return v.toISOString().slice(0,10);
+  const t = String(v || '').trim();
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+  if(m) return m[1] + '-' + m[2] + '-' + m[3];
+  m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/.exec(t);
+  if(m){
+    const y = m[3].length === 2 ? '20' + m[3] : m[3];
+    return y + '-' + m[2].padStart(2,'0') + '-' + m[1].padStart(2,'0');
+  }
+  return null;
+}
+function rowsToImportedTrades(rows){
+  if(!rows.length) return [];
+  const headers = rows[0].map(normHeader);
+  const find = function(names){
+    for(const name of names){
+      const i = headers.indexOf(name);
+      if(i >= 0) return i;
+    }
+    return -1;
+  };
+  const idx = {
+    date: find(['data','date','datapregao','dataoperacao','abertura']),
+    ativo: find(['ativo','symbol','papel','instrumento','contratoativo']),
+    direcao: find(['direcao','lado','tipo','compravenda','operacao']),
+    contratos: find(['contratos','quantidade','qtd','lotes','volume']),
+    pontos: find(['pontos','pips','pontuacao']),
+    resultado: find(['resultado','lucro','prejuizo','resultadoliquido','valor','financeiro','pl']),
+    hora: find(['hora','horario','time']),
+    entrada: find(['entrada','precoentrada','precomedioentrada']),
+    saida: find(['saida','precosaida','precomediosaida']),
+    setup: find(['setup','estrategia'])
+  };
+  if(idx.resultado < 0) throw new Error('Coluna de resultado não encontrada.');
+  const out = [];
+  rows.slice(1).forEach(function(row, n){
+    const resultado = parseBrNumber(row[idx.resultado]);
+    if(resultado == null) return;
+    const date = (idx.date >= 0 && parseImportDate(row[idx.date])) || todayStr();
+    const ativoRaw = idx.ativo >= 0 ? String(row[idx.ativo] || '').trim().toUpperCase() : 'WIN';
+    const ativo = ativoRaw.indexOf('WDO') === 0 ? 'WDO' : (ativoRaw.indexOf('WIN') === 0 ? 'WIN' : (ativoRaw || 'WIN'));
+    const dirRaw = idx.direcao >= 0 ? String(row[idx.direcao] || '').toLowerCase() : '';
+    const horaRaw = idx.hora >= 0 ? String(row[idx.hora] || '') : String(row[idx.date] || '');
+    const hm = /(\d{1,2}):(\d{2})/.exec(horaRaw);
+    out.push({
+      date: date,
+      trade: {
+        id: 'imp_' + date.replace(/-/g,'') + '_' + n + '_' + Math.abs(Math.round(resultado*100)),
+        ativo: ativo, classe: ativo === 'WIN' || ativo === 'WDO' ? ativo : 'Outro',
+        direcao: /venda|sell|short/.test(dirRaw) ? 'venda' : 'compra',
+        contratos: idx.contratos >= 0 ? parseBrNumber(row[idx.contratos]) : null,
+        pontos: idx.pontos >= 0 ? parseBrNumber(row[idx.pontos]) : null,
+        valorPonto: ativo === 'WIN' ? 0.2 : (ativo === 'WDO' ? 10 : null),
+        entrada: idx.entrada >= 0 ? parseBrNumber(row[idx.entrada]) : null,
+        saida: idx.saida >= 0 ? parseBrNumber(row[idx.saida]) : null,
+        resultado: resultado,
+        setup: idx.setup >= 0 ? String(row[idx.setup] || '').trim() : '',
+        emocao: '', notas: 'Importado de arquivo', hora: hm ? hm[1].padStart(2,'0') + ':' + hm[2] : '',
+        seguiuPlano: '', erro: '', riscoPlanejado: null, screenshotPath: '',
+        criadoEm: new Date().toISOString()
+      }
+    });
+  });
+  return out;
+}
+function parseDelimited(text){
+  const lines = text.split(/\r?\n/).filter(function(l){ return l.trim(); });
+  if(!lines.length) return [];
+  const counts = [';','\t',','].map(function(d){ return lines[0].split(d).length; });
+  const delim = [';','\t',','][counts.indexOf(Math.max.apply(null, counts))];
+  return lines.map(function(line){
+    const cells = []; let cur = ''; let quoted = false;
+    for(let i=0;i<line.length;i++){
+      const ch = line[i];
+      if(ch === '"'){ quoted = !quoted; continue; }
+      if(ch === delim && !quoted){ cells.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    cells.push(cur.trim());
+    return cells;
+  });
+}
+async function importTradesChosen(input){
+  const file = input.files && input.files[0];
+  input.value = '';
+  if(!file) return;
+  try{
+    let rows;
+    if(/\.xlsx?$/i.test(file.name)){
+      if(!window.XLSX){
+        await new Promise(function(resolve, reject){
+          const script = document.createElement('script');
+          script.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+          script.onload = resolve; script.onerror = reject;
+          document.head.appendChild(script);
+        });
+      }
+      const wb = window.XLSX.read(await file.arrayBuffer(), {type:'array', cellDates:true});
+      rows = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, raw:true, defval:''});
+    } else {
+      rows = parseDelimited(await file.text());
+    }
+    const imported = rowsToImportedTrades(rows);
+    if(!imported.length){ showToast('Nenhuma operação reconhecida no arquivo.'); return; }
+    const total = imported.reduce(function(a,x){ return a + x.trade.resultado; }, 0);
+    if(!confirm('Importar ' + imported.length + ' operação(ões), resultado total ' + signedBRL(total) + '? Duplicidades serão ignoradas.')) return;
+    const signature = function(date, t){
+      return [date,t.ativo,t.hora || '',t.contratos || '',Number(t.resultado).toFixed(2)].join('|');
+    };
+    const seen = {};
+    Object.keys(days).forEach(function(date){
+      (days[date].trades || []).forEach(function(t){ seen[signature(date,t)] = true; });
+    });
+    const byDate = {};
+    let added = 0, skipped = 0;
+    imported.forEach(function(item){
+      const sig = signature(item.date, item.trade);
+      if(seen[sig]){ skipped++; return; }
+      seen[sig] = true;
+      if(!byDate[item.date]) byDate[item.date] = [];
+      byDate[item.date].push(item.trade);
+      added++;
+    });
+    for(const date of Object.keys(byDate)){
+      const existing = days[date] || {date:date, rotina:{}, diario:'', trades:[]};
+      await persistDay(date, Object.assign({}, existing, {
+        date: date, trades: (existing.trades || []).concat(byDate[date]),
+        updatedAt: new Date().toISOString()
+      }));
+    }
+    showToast(added + ' operação(ões) importada(s)' + (skipped ? ' · ' + skipped + ' duplicada(s) ignorada(s)' : '') + '.');
+    render();
+  }catch(e){
+    console.error(e);
+    showToast('Não foi possível importar. Confira se o arquivo tem coluna de resultado.');
+  }
 }
 function importFileChosen(input){
   const file = input.files && input.files[0];
