@@ -1,0 +1,317 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+import webpush from "npm:web-push@3.6.7";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+};
+
+const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
+const cronSecret = Deno.env.get("CRON_SECRET") || "";
+const admin = createClient(supabaseUrl, serviceRoleKey, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+type CalendarEvent = {
+  id?: string | number;
+  date?: string;
+  title?: string;
+  indicator?: string;
+  country?: string;
+  importance?: number;
+  forecast?: number | string | null;
+  previous?: number | string | null;
+  unit?: string | null;
+  scale?: string | null;
+  currency?: string | null;
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+async function ensureVapidKeys() {
+  const { data: existing, error } = await admin
+    .from("push_vapid_keys")
+    .select("public_key, private_key")
+    .eq("id", 1)
+    .maybeSingle();
+  if (error) throw error;
+  if (existing) return existing;
+
+  const generated = webpush.generateVAPIDKeys();
+  const { data, error: insertError } = await admin
+    .from("push_vapid_keys")
+    .insert({ id: 1, public_key: generated.publicKey, private_key: generated.privateKey })
+    .select("public_key, private_key")
+    .single();
+  if (!insertError) return data;
+
+  const { data: raced, error: racedError } = await admin
+    .from("push_vapid_keys")
+    .select("public_key, private_key")
+    .eq("id", 1)
+    .single();
+  if (racedError) throw racedError;
+  return raced;
+}
+
+async function configureWebPush() {
+  const keys = await ensureVapidKeys();
+  webpush.setVapidDetails(
+    "mailto:felipecustodio32@gmail.com",
+    keys.public_key,
+    keys.private_key,
+  );
+  return keys;
+}
+
+async function sendToSubscriptions(subscriptions: any[], payload: unknown) {
+  await configureWebPush();
+  let sent = 0;
+  let removed = 0;
+  const errors: string[] = [];
+
+  for (const sub of subscriptions) {
+    try {
+      await webpush.sendNotification(
+        {
+          endpoint: sub.endpoint,
+          keys: { p256dh: sub.p256dh, auth: sub.auth },
+        },
+        JSON.stringify(payload),
+        { TTL: 3600, urgency: "high" },
+      );
+      sent++;
+    } catch (error: any) {
+      const status = error?.statusCode || error?.status;
+      if (status === 404 || status === 410) {
+        await admin.from("push_subscriptions").delete().eq("id", sub.id);
+        removed++;
+      } else {
+        errors.push(String(error?.message || error || "push error"));
+      }
+    }
+  }
+  return { sent, removed, errors };
+}
+
+function eventDate(event: CalendarEvent) {
+  const raw = event.date || "";
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function eventKey(event: CalendarEvent) {
+  return [
+    event.country || "",
+    event.date || "",
+    event.indicator || event.title || "",
+    event.importance ?? "",
+  ].join("|");
+}
+
+function formatValue(value: unknown, event: CalendarEvent) {
+  if (value === null || value === undefined || value === "") return "";
+  const scale = event.scale ? ` ${event.scale}` : "";
+  const unit = event.unit ? ` ${event.unit}` : "";
+  return `${value}${scale}${unit}`.trim();
+}
+
+function notificationFor(event: CalendarEvent, leadMinutes: number) {
+  const date = eventDate(event)!;
+  const time = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+  const country = event.country === "BR" ? "Brasil" : event.country === "US" ? "EUA" : event.country || "";
+  const stars = Number(event.importance) >= 1 ? "★★★" : "★★";
+  const title = event.indicator || event.title || "Evento econômico";
+  const forecast = formatValue(event.forecast, event);
+  const previous = formatValue(event.previous, event);
+  const details = [
+    forecast ? `Projeção: ${forecast}` : "",
+    previous ? `Anterior: ${previous}` : "",
+  ].filter(Boolean).join(" · ");
+
+  return {
+    title: `${stars} ${country} em ${leadMinutes} min · ${time}`,
+    body: details ? `${title}\n${details}` : title,
+    icon: "https://thefelipecustodio.github.io/foccus-trading1/icon.svg",
+    badge: "https://thefelipecustodio.github.io/foccus-trading1/icon.svg",
+    tag: `economic-${eventKey(event)}-${leadMinutes}`,
+    data: { url: "https://thefelipecustodio.github.io/foccus-trading1/" },
+  };
+}
+
+async function fetchCalendarEvents(): Promise<CalendarEvent[]> {
+  const now = new Date();
+  const { data: cache } = await admin
+    .from("economic_calendar_cache")
+    .select("payload, fetched_at")
+    .eq("id", 1)
+    .maybeSingle();
+
+  const fetchedAt = cache?.fetched_at ? new Date(cache.fetched_at).getTime() : 0;
+  const cachedEvents = Array.isArray(cache?.payload) ? cache.payload as CalendarEvent[] : [];
+  if (cachedEvents.length && now.getTime() - fetchedAt < 6 * 60 * 60 * 1000) {
+    return cachedEvents;
+  }
+
+  const from = new Date(now.getTime() - 60 * 60 * 1000);
+  const to = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const params = new URLSearchParams({
+    from: from.toISOString(),
+    to: to.toISOString(),
+    countries: "BR,US",
+    minImportance: "0",
+  });
+  const response = await fetch(
+    `https://economic-calendar.tradingview.com/events?${params.toString()}`,
+    {
+      headers: {
+        accept: "application/json, text/plain, */*",
+        "accept-language": "pt-BR,pt;q=0.9,en;q=0.8",
+        origin: "https://www.tradingview.com",
+        referer: "https://www.tradingview.com/",
+        "user-agent": "Mozilla/5.0 (compatible; FoccusTrading/1.0)",
+      },
+    },
+  );
+  if (!response.ok) {
+    if (cachedEvents.length) return cachedEvents;
+    throw new Error(`TradingView calendar HTTP ${response.status}`);
+  }
+  const payload = await response.json();
+  const events = Array.isArray(payload?.result) ? payload.result : [];
+  await admin.from("economic_calendar_cache").upsert({
+    id: 1,
+    payload: events,
+    fetched_at: new Date().toISOString(),
+  });
+  return events;
+}
+
+async function runAlerts() {
+  const events = await fetchCalendarEvents();
+  const now = Date.now();
+  const due: Array<{ event: CalendarEvent; lead: number }> = [];
+
+  for (const event of events) {
+    if (!["BR", "US"].includes(String(event.country || "").toUpperCase())) continue;
+    if (Number(event.importance) < 0) continue;
+    const date = eventDate(event);
+    if (!date) continue;
+    const minutes = (date.getTime() - now) / 60000;
+    if (minutes > 25 && minutes <= 35) due.push({ event, lead: 30 });
+    if (minutes > 0 && minutes <= 10) due.push({ event, lead: 5 });
+  }
+
+  if (!due.length) return { checked: events.length, due: 0, sent: 0 };
+
+  const { data: subscriptions, error } = await admin
+    .from("push_subscriptions")
+    .select("id, endpoint, p256dh, auth");
+  if (error) throw error;
+  if (!subscriptions?.length) return { checked: events.length, due: due.length, sent: 0, subscriptions: 0 };
+
+  let sent = 0;
+  let claimed = 0;
+  for (const item of due) {
+    const key = eventKey(item.event);
+    const { error: claimError } = await admin.from("economic_alerts_sent").insert({
+      event_key: key,
+      lead_minutes: item.lead,
+      event_at: eventDate(item.event)!.toISOString(),
+    });
+    if (claimError) continue;
+    claimed++;
+    const result = await sendToSubscriptions(
+      subscriptions,
+      notificationFor(item.event, item.lead),
+    );
+    sent += result.sent;
+  }
+  return { checked: events.length, due: due.length, claimed, sent, subscriptions: subscriptions.length };
+}
+
+async function authenticatedUser(req: Request) {
+  const auth = req.headers.get("authorization") || "";
+  const token = auth.replace(/^Bearer\s+/i, "");
+  if (!token || token === anonKey) return null;
+  const { data, error } = await admin.auth.getUser(token);
+  if (error) return null;
+  return data.user;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+
+  try {
+    const url = new URL(req.url);
+    const action = url.searchParams.get("action") || "health";
+
+    if (action === "public-key") {
+      const keys = await configureWebPush();
+      return json({ publicKey: keys.public_key });
+    }
+
+    if (action === "health") {
+      const events = await fetchCalendarEvents();
+      const upcoming = events
+        .filter((event) => {
+          const date = eventDate(event);
+          return date && date.getTime() > Date.now();
+        })
+        .slice(0, 5)
+        .map((event) => ({
+          date: event.date,
+          country: event.country,
+          importance: event.importance,
+          title: event.indicator || event.title,
+        }));
+      return json({ ok: true, events: events.length, upcoming });
+    }
+
+    if (action === "test") {
+      const user = await authenticatedUser(req);
+      if (!user) return json({ error: "unauthorized" }, 401);
+      const { data: subscriptions, error } = await admin
+        .from("push_subscriptions")
+        .select("id, endpoint, p256dh, auth")
+        .eq("user_id", user.id);
+      if (error) throw error;
+      if (!subscriptions?.length) return json({ error: "no subscription" }, 404);
+      const result = await sendToSubscriptions(subscriptions, {
+        title: "★★★ Foccus Trading",
+        body: "Alertas econômicos ativados. Você será avisado 30 e 5 minutos antes das notícias de 2 e 3 estrelas.",
+        icon: "https://thefelipecustodio.github.io/foccus-trading1/icon.svg",
+        badge: "https://thefelipecustodio.github.io/foccus-trading1/icon.svg",
+        tag: "economic-alerts-test",
+        data: { url: "https://thefelipecustodio.github.io/foccus-trading1/" },
+      });
+      return json({ ok: true, ...result });
+    }
+
+    if (action === "run") {
+      const auth = req.headers.get("authorization") || "";
+      const bearer = auth.replace(/^Bearer\s+/i, "");
+      const providedSecret = req.headers.get("x-cron-secret") || "";
+      const allowed = bearer === serviceRoleKey || (cronSecret && providedSecret === cronSecret);
+      if (!allowed) return json({ error: "unauthorized" }, 401);
+      return json({ ok: true, ...(await runAlerts()) });
+    }
+
+    return json({ error: "unknown action" }, 400);
+  } catch (error: any) {
+    console.error(error);
+    return json({ error: String(error?.message || error || "unknown error") }, 500);
+  }
+});

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'foccus-trading-v1';
+const CACHE_NAME = 'foccus-trading-v2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -55,6 +55,39 @@ self.addEventListener('fetch', (event) => {
         return response;
       });
       return cached || network;
+    })
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch (e) {
+    payload = { title: 'Foccus Trading', body: event.data ? event.data.text() : 'Nova notícia econômica.' };
+  }
+  const title = payload.title || 'Foccus Trading';
+  const options = {
+    body: payload.body || 'Nova notícia econômica.',
+    icon: payload.icon || './icon.svg',
+    badge: payload.badge || './icon.svg',
+    tag: payload.tag || 'economic-alert',
+    renotify: true,
+    data: payload.data || { url: './' }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || './';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ('focus' in client) {
+          client.navigate(target);
+          return client.focus();
+        }
+      }
+      return clients.openWindow(target);
     })
   );
 });
