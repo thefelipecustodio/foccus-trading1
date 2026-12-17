@@ -162,10 +162,11 @@
   .link-btn{
     background:none;
     border:none;
-    color:var(--text-dim);
-    font-size:12.5px;
+    color:var(--text);
+    font-size:13px;
     font-weight:600;
-    padding:4px 0;
+    min-height:44px;
+    padding:10px 2px;
     text-decoration:underline;
     text-underline-offset:3px;
   }
@@ -194,6 +195,14 @@
     border:1px solid rgba(200,150,46,.4);
     color:var(--text);
   }
+  .password-wrap{ position:relative; }
+  .password-wrap input{ padding-right:76px; }
+  .password-toggle{
+    position:absolute; right:6px; top:50%; transform:translateY(-50%);
+    min-height:36px; padding:6px 8px; border:none; background:none;
+    color:var(--gold); font-size:12px; font-weight:700;
+  }
+  .auth-note{ margin:0; font-size:12px; line-height:1.5; color:var(--text-dim); }
   .auth-local-fallback{
     margin-top:16px;
     padding-top:14px;
@@ -987,7 +996,7 @@
       <p id="auth-subtitle">Sincronize suas operações, rotina e gestão de risco entre computador e celular.</p>
     </div>
 
-    <div id="auth-feedback" class="auth-feedback show warn">Chaves do Supabase ainda não inseridas no código. Cole SUPABASE_URL e SUPABASE_ANON_KEY ou entre no modo local abaixo.</div>
+    <div id="auth-feedback" class="auth-feedback" role="status" aria-live="polite"></div>
 
     <!-- FORMULÁRIO 1: ENTRAR -->
     <form id="form-login" class="auth-form">
@@ -997,7 +1006,10 @@
       </div>
       <div class="field">
         <label for="login-password">Senha</label>
-        <input type="password" id="login-password" placeholder="••••••••" autocomplete="current-password" required="">
+        <div class="password-wrap">
+          <input type="password" id="login-password" placeholder="••••••••" autocomplete="current-password" required="">
+          <button type="button" class="password-toggle" data-password-toggle="login-password" aria-label="Mostrar senha" aria-pressed="false">Mostrar</button>
+        </div>
       </div>
       <button type="submit" class="btn btn-primary btn-block" id="btn-login">Entrar no Terminal</button>
       <div class="auth-links">
@@ -1018,8 +1030,19 @@
       </div>
       <div class="field">
         <label for="reg-password">Senha (mínimo 6 caracteres)</label>
-        <input type="password" id="reg-password" minlength="6" placeholder="••••••••" autocomplete="new-password" required="">
+        <div class="password-wrap">
+          <input type="password" id="reg-password" minlength="6" placeholder="••••••••" autocomplete="new-password" required="">
+          <button type="button" class="password-toggle" data-password-toggle="reg-password" aria-label="Mostrar senha" aria-pressed="false">Mostrar</button>
+        </div>
       </div>
+      <div class="field">
+        <label for="reg-password-confirm">Confirmar senha</label>
+        <div class="password-wrap">
+          <input type="password" id="reg-password-confirm" minlength="6" placeholder="••••••••" autocomplete="new-password" required="">
+          <button type="button" class="password-toggle" data-password-toggle="reg-password-confirm" aria-label="Mostrar senha" aria-pressed="false">Mostrar</button>
+        </div>
+      </div>
+      <p class="auth-note">Ao criar a conta, você poderá sincronizar suas operações e sua rotina entre dispositivos. Se a confirmação por e-mail estiver ativa, enviaremos um link de acesso.</p>
       <button type="submit" class="btn btn-primary btn-block" id="btn-register">Criar Conta</button>
       <div class="auth-links">
         <button type="button" class="link-btn" data-auth-view="login">Já tenho conta — Entrar</button>
@@ -1042,13 +1065,16 @@
     <form id="form-new-password" class="auth-form hidden">
       <div class="field">
         <label for="new-password">Nova Senha (mínimo 6 caracteres)</label>
-        <input type="password" id="new-password" minlength="6" placeholder="••••••••" autocomplete="new-password" required="">
+        <div class="password-wrap">
+          <input type="password" id="new-password" minlength="6" placeholder="••••••••" autocomplete="new-password" required="">
+          <button type="button" class="password-toggle" data-password-toggle="new-password" aria-label="Mostrar senha" aria-pressed="false">Mostrar</button>
+        </div>
       </div>
       <button type="submit" class="btn btn-primary btn-block" id="btn-new-password">Salvar Nova Senha</button>
     </form>
 
     <div class="auth-local-fallback">
-      <button type="button" class="link-btn" id="btn-enter-offline" style="font-size:11.5px;opacity:.85;">Usar sem login (somente neste navegador)</button>
+      <button type="button" class="link-btn" id="btn-enter-offline">Usar sem login (somente neste navegador)</button>
     </div>
   </div>
 </div>
@@ -1424,7 +1450,7 @@ function enterOfflineMode(){
   currentUser = null;
   mode = 'local';
   loadLocal();
-  state.notice = 'Modo navegador local ativo: seus dados ficam salvos apenas neste dispositivo. Faça login na nuvem quando configurar o Supabase.';
+  state.notice = 'Modo local ativo: seus dados ficam salvos apenas neste dispositivo. Entre na sua conta para sincronizar entre computador e celular.';
   state.loading = false;
   hideAuthOverlay();
   applyTheme();
@@ -1466,7 +1492,41 @@ async function onUserAuthenticated(user){
   render();
 }
 
+function handleAuthLinkError(){
+  if(!window.location.hash || window.location.hash.indexOf('error=') === -1) return false;
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const error = params.get('error');
+  const code = params.get('error_code');
+  if(!error && !code) return false;
+  showAuthOverlay('recover');
+  if(code === 'otp_expired'){
+    setAuthFeedback('Este link de acesso expirou ou já foi usado. Informe seu e-mail abaixo para receber um novo link.', 'error');
+  } else {
+    setAuthFeedback('Não foi possível validar este link de acesso. Informe seu e-mail abaixo para receber um novo link.', 'error');
+  }
+  try{ history.replaceState(null, '', window.location.pathname + window.location.search); }catch(e){}
+  const email = document.getElementById('rec-email');
+  if(email) setTimeout(function(){ email.focus(); }, 50);
+  return true;
+}
+
+function setupPasswordToggles(){
+  document.querySelectorAll('[data-password-toggle]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      const input = document.getElementById(btn.getAttribute('data-password-toggle'));
+      if(!input) return;
+      const showing = input.type === 'text';
+      input.type = showing ? 'password' : 'text';
+      btn.textContent = showing ? 'Mostrar' : 'Ocultar';
+      btn.setAttribute('aria-label', showing ? 'Mostrar senha' : 'Ocultar senha');
+      btn.setAttribute('aria-pressed', showing ? 'false' : 'true');
+      input.focus();
+    });
+  });
+}
+
 function setupAuthListeners(){
+  setupPasswordToggles();
   document.querySelectorAll('[data-auth-view]').forEach(function(btn){
     btn.addEventListener('click', function(){
       switchAuthView(btn.getAttribute('data-auth-view'));
@@ -1480,7 +1540,7 @@ function setupAuthListeners(){
   document.getElementById('form-login').addEventListener('submit', async function(e){
     e.preventDefault();
     if(!sbClient){
-      setAuthFeedback('Configure SUPABASE_URL e SUPABASE_ANON_KEY no código antes de entrar na nuvem, ou use o modo local abaixo.', 'warn');
+      setAuthFeedback('O acesso na nuvem está indisponível no momento. Você pode usar o modo local abaixo.', 'warn');
       return;
     }
     setAuthFeedback('');
@@ -1499,7 +1559,7 @@ function setupAuthListeners(){
   document.getElementById('form-register').addEventListener('submit', async function(e){
     e.preventDefault();
     if(!sbClient){
-      setAuthFeedback('Configure SUPABASE_URL e SUPABASE_ANON_KEY no código antes de criar conta.', 'warn');
+      setAuthFeedback('A criação de conta está indisponível no momento. Você pode usar o modo local abaixo.', 'warn');
       return;
     }
     setAuthFeedback('');
@@ -1508,6 +1568,11 @@ function setupAuthListeners(){
     const nome = document.getElementById('reg-name').value.trim();
     const email = document.getElementById('reg-email').value.trim();
     const password = document.getElementById('reg-password').value;
+    const passwordConfirm = document.getElementById('reg-password-confirm').value;
+    if(password !== passwordConfirm){
+      setAuthFeedback('As senhas não conferem. Verifique e tente novamente.', 'error');
+      return;
+    }
 
     const { data, error } = await sbClient.auth.signUp({
       email: email,
@@ -1527,7 +1592,7 @@ function setupAuthListeners(){
   document.getElementById('form-recover').addEventListener('submit', async function(e){
     e.preventDefault();
     if(!sbClient){
-      setAuthFeedback('Configure SUPABASE_URL e SUPABASE_ANON_KEY no código primeiro.', 'warn');
+      setAuthFeedback('A recuperação de senha está indisponível no momento.', 'warn');
       return;
     }
     setAuthFeedback('');
@@ -1568,11 +1633,12 @@ function setupAuthListeners(){
 
 async function initData(){
   setupAuthListeners();
+  const hadAuthLinkError = handleAuthLinkError();
 
   if(!sbClient){
     state.loading = false;
     showAuthOverlay('login');
-    setAuthFeedback('Chaves do Supabase ainda não inseridas no código. Cole SUPABASE_URL e SUPABASE_ANON_KEY ou entre no modo local abaixo.', 'warn');
+    setAuthFeedback('O acesso na nuvem está indisponível no momento. Você pode entrar no modo local abaixo.', 'warn');
     render();
     return;
   }
@@ -1601,7 +1667,7 @@ async function initData(){
     await onUserAuthenticated(data.session.user);
   } else {
     state.loading = false;
-    showAuthOverlay('login');
+    if(!hadAuthLinkError) showAuthOverlay('login');
     render();
   }
 }
