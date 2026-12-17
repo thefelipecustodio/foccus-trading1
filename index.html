@@ -1034,7 +1034,7 @@
       </div>
       <button type="submit" class="btn btn-primary btn-block" id="btn-login">Entrar no Terminal</button>
       <div class="auth-links">
-        <button type="button" class="link-btn" data-auth-view="register">Criar nova conta</button>
+        <span class="auth-note">Acesso somente por convite</span>
         <button type="button" class="link-btn" data-auth-view="recover">Esqueci minha senha</button>
       </div>
     </form>
@@ -1050,16 +1050,16 @@
         <input type="email" id="reg-email" placeholder="seu@email.com" autocomplete="email" required="">
       </div>
       <div class="field">
-        <label for="reg-password">Senha (mínimo 6 caracteres)</label>
+        <label for="reg-password">Senha (mínimo 8 caracteres, com letras e números)</label>
         <div class="password-wrap">
-          <input type="password" id="reg-password" minlength="6" placeholder="••••••••" autocomplete="new-password" required="">
+          <input type="password" id="reg-password" minlength="8" placeholder="••••••••" autocomplete="new-password" required="">
           <button type="button" class="password-toggle" data-password-toggle="reg-password" aria-label="Mostrar senha" aria-pressed="false">Mostrar</button>
         </div>
       </div>
       <div class="field">
         <label for="reg-password-confirm">Confirmar senha</label>
         <div class="password-wrap">
-          <input type="password" id="reg-password-confirm" minlength="6" placeholder="••••••••" autocomplete="new-password" required="">
+          <input type="password" id="reg-password-confirm" minlength="8" placeholder="••••••••" autocomplete="new-password" required="">
           <button type="button" class="password-toggle" data-password-toggle="reg-password-confirm" aria-label="Mostrar senha" aria-pressed="false">Mostrar</button>
         </div>
       </div>
@@ -1085,9 +1085,9 @@
     <!-- FORMULÁRIO 4: DEFINIR NOVA SENHA (após clicar no link de recuperação) -->
     <form id="form-new-password" class="auth-form hidden">
       <div class="field">
-        <label for="new-password">Nova Senha (mínimo 6 caracteres)</label>
+        <label for="new-password">Nova Senha (mínimo 8 caracteres, com letras e números)</label>
         <div class="password-wrap">
-          <input type="password" id="new-password" minlength="6" placeholder="••••••••" autocomplete="new-password" required="">
+          <input type="password" id="new-password" minlength="8" placeholder="••••••••" autocomplete="new-password" required="">
           <button type="button" class="password-toggle" data-password-toggle="new-password" aria-label="Mostrar senha" aria-pressed="false">Mostrar</button>
         </div>
       </div>
@@ -1547,6 +1547,10 @@ function setupPasswordToggles(){
   });
 }
 
+function isStrongPassword(password){
+  return password.length >= 8 && /[A-Za-z]/.test(password) && /[0-9]/.test(password);
+}
+
 function setupAuthListeners(){
   setupPasswordToggles();
   document.querySelectorAll('[data-auth-view]').forEach(function(btn){
@@ -1592,7 +1596,13 @@ function setupAuthListeners(){
     const password = document.getElementById('reg-password').value;
     const passwordConfirm = document.getElementById('reg-password-confirm').value;
     if(password !== passwordConfirm){
+      btn.disabled = false;
       setAuthFeedback('As senhas não conferem. Verifique e tente novamente.', 'error');
+      return;
+    }
+    if(!isStrongPassword(password)){
+      btn.disabled = false;
+      setAuthFeedback('Use uma senha com pelo menos 8 caracteres, incluindo letras e números.', 'error');
       return;
     }
 
@@ -1641,6 +1651,11 @@ function setupAuthListeners(){
     const btn = document.getElementById('btn-new-password');
     btn.disabled = true;
     const password = document.getElementById('new-password').value;
+    if(!isStrongPassword(password)){
+      btn.disabled = false;
+      setAuthFeedback('Use uma senha com pelo menos 8 caracteres, incluindo letras e números.', 'error');
+      return;
+    }
     const { error } = await sbClient.auth.updateUser({ password: password });
     btn.disabled = false;
 
