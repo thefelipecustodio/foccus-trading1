@@ -1,0 +1,31 @@
+{
+    "background_color": "#0f1216",
+    "categories": [
+        "finance",
+        "productivity"
+    ],
+    "description": "Painel de opera\u00e7\u00f5es, rotina e gest\u00e3o de risco do Foccus Trading.",
+    "display": "standalone",
+    "icons": [
+        {
+            "purpose": "any",
+            "sizes": "any",
+            "src": "icon.svg",
+            "type": "image/svg+xml"
+        },
+        {
+            "purpose": "maskable",
+            "sizes": "any",
+            "src": "icon-maskable.svg",
+            "type": "image/svg+xml"
+        }
+    ],
+    "id": "./",
+    "lang": "pt-BR",
+    "name": "Foccus Trading",
+    "orientation": "any",
+    "scope": "./",
+    "short_name": "Foccus",
+    "start_url": "./",
+    "theme_color": "#0f1216"
+}
