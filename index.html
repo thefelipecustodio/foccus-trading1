@@ -1365,17 +1365,84 @@ const StorageAdapter = {
 };
 window.StorageAdapter = StorageAdapter;
 
+
+const SYNC_QUEUE_KEY = 'foccus_sync_queue';
+const LAST_SYNC_KEY = 'foccus_last_sync';
+function getSyncQueue(){
+  try{ return JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY) || '{}') || {}; }catch(e){ return {}; }
+}
+function setSyncQueue(queue){
+  try{ localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(queue)); }catch(e){}
+}
+function syncStatusText(){
+  const pending = Object.keys(getSyncQueue()).length;
+  if(mode !== 'db') return 'Armazenamento local ativo';
+  if(!navigator.onLine) return pending ? 'Sem conexão · ' + pending + ' pendente(s)' : 'Sem conexão';
+  if(pending) return 'Sincronizando · ' + pending + ' pendente(s)';
+  const last = localStorage.getItem(LAST_SYNC_KEY);
+  if(last){
+    const time = new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(last));
+    return 'Nuvem sincronizada às ' + time;
+  }
+  return 'Nuvem sincronizada';
+}
+async function flushSyncQueue(){
+  if(mode !== 'db' || !sbClient || !currentUser || !navigator.onLine) return;
+  const queue = getSyncQueue();
+  const dates = Object.keys(queue);
+  if(!dates.length) return;
+  for(const date of dates){
+    try{
+      const item = queue[date];
+      const { data: cloud } = await sbClient.from('dias_operacionais')
+        .select('updated_at').eq('user_id', currentUser.id).eq('data_referencia', date).maybeSingle();
+      if(cloud && cloud.updated_at && item.queuedAt && new Date(cloud.updated_at) > new Date(item.queuedAt)){
+        try{ localStorage.setItem('foccus_sync_conflict_' + date, JSON.stringify(item.data)); }catch(e){}
+        delete queue[date];
+        showToast('Conflito de sincronização em ' + fmtDateBR(date) + ': mantida a versão mais recente da nuvem e guardada cópia local.');
+        continue;
+      }
+      await StorageAdapter.salvarDiaOperacional(date, item.data);
+      delete queue[date];
+    }catch(e){
+      console.error('Erro ao enviar fila de sincronização:', e);
+      break;
+    }
+  }
+  setSyncQueue(queue);
+  if(!Object.keys(queue).length){
+    try{ localStorage.setItem(LAST_SYNC_KEY, new Date().toISOString()); }catch(e){}
+  }
+  render();
+}
+window.addEventListener('online', function(){ flushSyncQueue(); render(); });
+window.addEventListener('offline', function(){ render(); });
+setInterval(function(){ flushSyncQueue(); }, 60000);
 async function persistDay(date, data){
   days[date] = data;
   saveLocal();
   render();
 
   if(mode === 'db' && sbClient && currentUser){
+    if(!navigator.onLine){
+      const queue = getSyncQueue();
+      queue[date] = {data: data, queuedAt: new Date().toISOString()};
+      setSyncQueue(queue);
+      showToast('Salvo neste aparelho. Sincroniza quando a conexão voltar.');
+      render();
+      return;
+    }
     try{
       await StorageAdapter.salvarDiaOperacional(date, data);
+      try{ localStorage.setItem(LAST_SYNC_KEY, new Date().toISOString()); }catch(e){}
+      render();
     }catch(e){
       console.error('Erro ao sincronizar dia:', e);
-      showToast('Salvo localmente. Erro ao sincronizar com a nuvem.');
+      const queue = getSyncQueue();
+      queue[date] = {data: data, queuedAt: new Date().toISOString()};
+      setSyncQueue(queue);
+      showToast('Salvo localmente e colocado na fila de sincronização.');
+      render();
     }
   }
 }
@@ -1531,6 +1598,7 @@ async function onUserAuthenticated(user){
       }
     }
     iniciarRealtimeSync();
+    await flushSyncQueue();
   }catch(err){
     console.error('Erro ao carregar dados do Supabase:', err);
     loadLocal();
@@ -3756,6 +3824,9 @@ function renderBackup(){
     + '<p class="hint" style="margin:0 0 8px;font-size:13px">'+where+'</p>'
     + '<p class="hint" style="margin:0 0 14px;font-size:12.5px"><b>Status:</b> '+(last ? 'Último backup em '+last : 'Nenhum backup exportado ainda.')+'</p>'
     + '<div class="btn-row"><button class="btn btn-primary" style="flex:1" onclick="exportData()">Exportar JSON</button>'
+    + '<button class="btn btn-ghost" style="flex:1" onclick="exportTradesCsv()">Exportar CSV</button>'
+    + '<button class="btn btn-ghost" style="flex:1" onclick="exportMonthlyReport()">Relatório mensal</button></div>'
+    + '<div class="btn-row" style="margin-top:8px">'
     + '<button class="btn btn-ghost" style="flex:1" onclick="pickBackupFile()">Importar JSON</button></div>'
     + '<input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importFileChosen(this)">'
     + '<div class="field" style="margin-top:14px"><label>Importar operações (Profit/corretora)</label>'
@@ -3784,6 +3855,49 @@ async function exportData(){
   try{ localStorage.setItem(BACKUP_KEY, todayStr()); }catch(e){}
   showToast('Backup exportado.');
   render();
+}
+
+function downloadText(filename, text, type){
+  const blob = new Blob([text], {type: type || 'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 3000);
+}
+function exportTradesCsv(){
+  const rows = [['data','hora','ativo','direcao','contratos','pontos','resultado','setup','seguiu_plano','erro','emocao','risco_planejado','notas']];
+  Object.keys(days).sort().forEach(function(date){
+    (days[date].trades || []).forEach(function(t){
+      rows.push([date,t.hora||'',t.ativo||'',t.direcao||'',t.contratos||'',t.pontos||'',tNet(t).toFixed(2),t.setup||'',t.seguiuPlano||'',t.erro||'',t.emocao||'',t.riscoPlanejado||'',String(t.notas||'').replace(/\n/g,' ')]);
+    });
+  });
+  if(rows.length < 2){ showToast('Ainda não há operações para exportar.'); return; }
+  const csv = rows.map(function(r){
+    return r.map(function(v){ return '"' + String(v).replace(/"/g,'""') + '"'; }).join(';');
+  }).join('\n');
+  downloadText('foccus-operacoes-' + todayStr() + '.csv', '\ufeff' + csv, 'text/csv;charset=utf-8');
+  showToast('CSV exportado.');
+}
+function exportMonthlyReport(){
+  const s = computeStats();
+  const cur = mesResumo(0);
+  const html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório Foccus Trading</title>'
+    + '<style>body{font-family:Arial,sans-serif;margin:40px;color:#17130e}h1{margin-bottom:4px}.muted{color:#666}table{border-collapse:collapse;width:100%;margin-top:24px}td,th{border-bottom:1px solid #ddd;padding:10px;text-align:left}.pos{color:#16803c}.neg{color:#c62828}</style></head><body>'
+    + '<h1>FOCCUS TRADING</h1><p class="muted">Relatório mensal · ' + esc(cur.nome) + '</p>'
+    + '<table><tr><th>Indicador</th><th>Valor</th></tr>'
+    + '<tr><td>Resultado do mês</td><td class="' + sgnCls(cur.net) + '">' + signedBRL(cur.net) + '</td></tr>'
+    + '<tr><td>Operações</td><td>' + cur.nOps + ' em ' + cur.diasOp + ' dia(s)</td></tr>'
+    + '<tr><td>Taxa de acerto do mês</td><td>' + (cur.rate == null ? '—' : cur.rate + '%') + '</td></tr>'
+    + '<tr><td>Dias no STOP</td><td>' + cur.stops + '</td></tr>'
+    + '<tr><td>Resultado acumulado</td><td class="' + sgnCls(s.resultadoTotal) + '">' + signedBRL(s.resultadoTotal) + '</td></tr>'
+    + '<tr><td>Expectativa por operação</td><td>' + fmtBRL(s.expectancy) + '</td></tr>'
+    + '<tr><td>Fator de lucro</td><td>' + (s.profitFactor == null ? '—' : s.profitFactor.toLocaleString('pt-BR',{maximumFractionDigits:2})) + '</td></tr>'
+    + '<tr><td>Drawdown máximo</td><td>' + fmtBRL(-s.maxDrawdown) + '</td></tr></table>'
+    + '<p class="muted">Gerado em ' + new Date().toLocaleString('pt-BR') + '. Use Imprimir → Salvar como PDF.</p>'
+    + '<script>window.onload=function(){window.print()}<\/script></body></html>';
+  const blob = new Blob([html], {type:'text/html;charset=utf-8'});
+  window.open(URL.createObjectURL(blob), '_blank', 'noopener');
 }
 function pickBackupFile(){
   const el = document.getElementById('importFile');
