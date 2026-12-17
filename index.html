@@ -739,6 +739,12 @@
   .economic-calendar-links a{ flex:1 1 140px; text-align:center; }
   .economic-calendar-source{ margin-top:10px; color:var(--text-dim); font-size:11px; line-height:1.45; }
   .economic-calendar-source a{ color:var(--gold); font-weight:700; }
+  .economic-alerts{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; padding-top:12px; border-top:1px dashed var(--rule); }
+  .economic-alerts-copy{ min-width:0; }
+  .economic-alerts-copy b{ display:block; font-size:13px; }
+  .economic-alerts-copy span{ display:block; margin-top:2px; color:var(--text-dim); font-size:12px; line-height:1.4; }
+  .economic-alerts-actions{ display:flex; flex:none; gap:8px; }
+  @media (max-width:520px){ .economic-alerts{ align-items:stretch; flex-direction:column; } .economic-alerts-actions .btn{ flex:1; } }
   @media (max-width:640px){ .economic-calendar-widget{ height:560px; } }
 
   /* ===== Forms & Buttons ===== */
@@ -2054,6 +2060,10 @@ function economicCalendarCardHtml(){
     + '<span class="economic-calendar-badge">★★ / ★★★</span></div>'
     + '<div id="economicCalendarWidget" class="economic-calendar-widget" aria-label="Calendário econômico do Brasil e dos Estados Unidos">'
     + '</div>'
+    + '<div class="economic-alerts"><div class="economic-alerts-copy"><b>Alertas de notícias</b>'
+    + '<span id="economicAlertsStatus">Avisar 30 e 5 minutos antes dos eventos de 2 e 3 estrelas.</span></div>'
+    + '<div class="economic-alerts-actions"><button type="button" class="btn btn-primary" id="btnEconomicAlerts" onclick="toggleEconomicAlerts()">Ativar alertas</button>'
+    + '<button type="button" class="btn btn-ghost hidden" id="btnEconomicAlertsTest" onclick="testEconomicAlerts()">Testar</button></div></div>'
     + '<div class="economic-calendar-source">Calendário fornecido pelo <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a>. Confira o horário e a divulgação antes de operar.</div>'
     + '</section>';
 }
@@ -2079,6 +2089,114 @@ function initEconomicCalendar(){
     host.innerHTML = '<div class="economic-calendar-loading">Não foi possível carregar o calendário agora. Verifique sua conexão e atualize a página.</div>';
   };
   host.querySelector('.tradingview-widget-container').appendChild(script);
+}
+function economicAlertsEndpoint(action){
+  return SUPABASE_URL + '/functions/v1/economic-alerts?action=' + encodeURIComponent(action);
+}
+function urlBase64ToUint8Array(base64String){
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = window.atob(base64);
+  const output = new Uint8Array(raw.length);
+  for(let i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i);
+  return output;
+}
+async function refreshEconomicAlertsStatus(){
+  const status = document.getElementById('economicAlertsStatus');
+  const button = document.getElementById('btnEconomicAlerts');
+  const testButton = document.getElementById('btnEconomicAlertsTest');
+  if(!status || !button) return;
+  if(!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)){
+    status.textContent = 'Este navegador não suporta notificações push. Use o aplicativo instalado no Chrome.';
+    button.disabled = true;
+    return;
+  }
+  if(!currentUser){
+    status.textContent = 'Entre na sua conta para ativar os alertas neste aparelho.';
+    button.disabled = true;
+    return;
+  }
+  button.disabled = false;
+  if(Notification.permission === 'denied'){
+    status.textContent = 'Notificações bloqueadas no navegador. Libere nas configurações do site/aplicativo.';
+    button.textContent = 'Alertas bloqueados';
+    button.disabled = true;
+    return;
+  }
+  try{
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    if(subscription && Notification.permission === 'granted'){
+      status.textContent = 'Alertas ativados neste aparelho: 30 e 5 minutos antes.';
+      button.textContent = 'Desativar';
+      if(testButton) testButton.classList.remove('hidden');
+    } else {
+      status.textContent = 'Avisar 30 e 5 minutos antes dos eventos de 2 e 3 estrelas.';
+      button.textContent = 'Ativar alertas';
+      if(testButton) testButton.classList.add('hidden');
+    }
+  }catch(e){}
+}
+async function toggleEconomicAlerts(){
+  const button = document.getElementById('btnEconomicAlerts');
+  if(!currentUser || !sbClient){ showToast('Entre na sua conta para ativar os alertas.'); return; }
+  if(button) button.disabled = true;
+  try{
+    const registration = await navigator.serviceWorker.ready;
+    const existing = await registration.pushManager.getSubscription();
+    if(existing){
+      await sbClient.from('push_subscriptions').delete().eq('endpoint', existing.endpoint);
+      await existing.unsubscribe();
+      showToast('Alertas econômicos desativados neste aparelho.');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if(permission !== 'granted'){
+      showToast('Permissão de notificação não concedida.');
+      return;
+    }
+    const keyResponse = await fetch(economicAlertsEndpoint('public-key'), {
+      headers: { apikey: SUPABASE_ANON_KEY }
+    });
+    if(!keyResponse.ok) throw new Error('Não foi possível preparar os alertas.');
+    const keyData = await keyResponse.json();
+    const subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(keyData.publicKey)
+    });
+    const json = subscription.toJSON();
+    const { error } = await sbClient.from('push_subscriptions').upsert({
+      user_id: currentUser.id,
+      endpoint: json.endpoint,
+      p256dh: json.keys.p256dh,
+      auth: json.keys.auth,
+      user_agent: navigator.userAgent,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'endpoint' });
+    if(error) throw error;
+    showToast('Alertas econômicos ativados neste aparelho.');
+    await testEconomicAlerts(true);
+  }catch(error){
+    console.error(error);
+    showToast('Não foi possível ativar os alertas agora.');
+  }finally{
+    if(button) button.disabled = false;
+    refreshEconomicAlertsStatus();
+  }
+}
+async function testEconomicAlerts(silent){
+  try{
+    const { data } = await sbClient.auth.getSession();
+    const token = data && data.session ? data.session.access_token : '';
+    const response = await fetch(economicAlertsEndpoint('test'), {
+      method: 'POST',
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + token }
+    });
+    if(!response.ok) throw new Error('test failed');
+    if(!silent) showToast('Notificação de teste enviada.');
+  }catch(e){
+    if(!silent) showToast('Não foi possível enviar o teste agora.');
+  }
 }
 const STOP_PADRAO = 500;
 function stopDiario(){
@@ -3642,7 +3760,7 @@ function render(){
     + '</div></div>'
     + renderMobileNav();
   if(state.tab==='evolucao') initChartInteraction();
-  if(state.tab==='hoje') initEconomicCalendar();
+  if(state.tab==='hoje'){ initEconomicCalendar(); refreshEconomicAlertsStatus(); }
   updatePreview();
 }
 
