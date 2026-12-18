@@ -754,7 +754,11 @@
   .plan-chip b{ color:var(--text); }
   .next-event{ display:flex; justify-content:space-between; gap:12px; align-items:center; margin:0 0 14px; padding:12px 14px; border:1px solid var(--border); border-radius:10px; background:var(--bg-subtle); }
   .next-event b{ display:block; } .next-event span{ color:var(--text-dim); font-size:13px; } .next-event strong{ color:var(--gold); white-space:nowrap; }
-  @media (max-width:640px){ .economic-calendar-widget{ height:560px; } }
+  @media (max-width:640px){
+    .economic-calendar-widget{ height:560px; }
+    .economic-sticky-head{ top:64px; grid-template-columns:minmax(0,1fr) 48px 58px 58px; gap:6px; margin-left:14px; margin-right:12px; padding:10px 8px; font-size:11px; }
+    .economic-sticky-head span:first-child{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  }
 
   /* ===== Forms & Buttons ===== */
   .field{ padding-bottom:14px; margin-bottom:14px; border-bottom:1px dashed var(--rule); }
@@ -1167,7 +1171,7 @@
 <div id="app"></div>
 <div id="toast" class="toast">Sessão encerrada.</div>
 
-<script src="./app.js?v=20261218-3" defer></script>
+<script src="./app.js?v=20261218-4" defer></script>
 
 
 
