@@ -37,6 +37,8 @@ const state = {
   planEditing:false,
   calcOpen:false,
   evoView:'resumo',
+  coachPeriod:'semana',
+  coachText:'',
   collapsed:{}
 };
 
@@ -2792,6 +2794,73 @@ function evoTabsHtml(){
       + tab[1] + '</button>';
   }).join('') + '</div>';
 }
+
+function setCoachPeriod(period){
+  state.coachPeriod = period;
+  state.coachText = '';
+  render();
+}
+function coachReviewText(){
+  const s = computeStats();
+  const today = todayStr();
+  const cutoff = new Date(today + 'T12:00:00Z');
+  cutoff.setUTCDate(cutoff.getUTCDate() - 6);
+  const start = state.coachPeriod === 'hoje' ? today : cutoff.toISOString().slice(0,10);
+  const trades = s.allTrades.filter(function(t){ return t.date >= start && t.date <= today; });
+  if(!trades.length){
+    return 'Ainda não há operações neste período. Registre resultado, setup, emoção, seguiu o plano e risco planejado para eu gerar uma revisão útil.';
+  }
+  const net = trades.reduce(function(a,t){ return a + tNet(t); }, 0);
+  const wins = trades.filter(function(t){ return tNet(t) > 0; }).length;
+  const informed = trades.filter(function(t){ return t.seguiuPlano; });
+  const followed = informed.filter(function(t){ return t.seguiuPlano === 'sim'; }).length;
+  const group = function(keyFn){
+    const map = {};
+    trades.forEach(function(t){
+      const key = keyFn(t);
+      if(!key) return;
+      if(!map[key]) map[key] = {n:0, net:0};
+      map[key].n++; map[key].net += tNet(t);
+    });
+    return Object.keys(map).map(function(k){ return Object.assign({key:k}, map[k]); });
+  };
+  const setups = group(function(t){ return t.setup || ''; }).sort(function(a,b){ return b.net-a.net; });
+  const errors = group(function(t){ return t.erro || ''; }).sort(function(a,b){ return a.net-b.net; });
+  const hours = group(function(t){ return faixaHora(t); }).sort(function(a,b){ return b.net-a.net; });
+  const rTrades = trades.filter(function(t){ return Number(t.riscoPlanejado) > 0; });
+  const avgR = rTrades.length ? rTrades.reduce(function(a,t){ return a + tNet(t)/Number(t.riscoPlanejado); },0)/rTrades.length : null;
+  const lines = [
+    'Resultado: ' + signedBRL(net) + ' em ' + trades.length + ' operação(ões), com ' + Math.round(wins/trades.length*100) + '% de acerto.',
+    'Adesão ao plano: ' + (informed.length ? Math.round(followed/informed.length*100) + '% (' + followed + '/' + informed.length + ')' : 'não informada') + '.',
+    setups.length ? 'Melhor setup: ' + setups[0].key + ' (' + signedBRL(setups[0].net) + ').' : 'Melhor setup: ainda sem setup registrado.',
+    errors.length ? 'Ponto de atenção: ' + errors[0].key + ' (' + signedBRL(errors[0].net) + ').' : 'Ponto de atenção: nenhum erro principal registrado.',
+    hours.length ? 'Melhor horário: ' + hours[0].key + ' (' + signedBRL(hours[0].net) + ').' : '',
+    avgR == null ? 'R médio: informe o risco planejado para calcular.' : 'R médio: ' + avgR.toLocaleString('pt-BR',{maximumFractionDigits:2}) + 'R.'
+  ].filter(Boolean);
+  lines.push(errors.length
+    ? 'Meta prática: reduzir “' + errors[0].key + '” e só operar setup permitido dentro do plano.'
+    : (informed.length < trades.length
+      ? 'Meta prática: marcar seguiu o plano e risco planejado em todas as operações.'
+      : 'Meta prática: manter a disciplina, respeitar STOP e parar no horário definido.'));
+  return lines.join('\n');
+}
+function generateCoachReview(){
+  state.coachText = coachReviewText();
+  render();
+}
+function coachHtml(){
+  return '<section class="block"><h2>Agente Foccus · coach de disciplina</h2>'
+    + '<div class="evo-tabs" style="margin-bottom:12px">'
+    + '<button type="button" class="' + (state.coachPeriod === 'hoje' ? 'active' : '') + '" onclick="setCoachPeriod(\'hoje\')">Hoje</button>'
+    + '<button type="button" class="' + (state.coachPeriod === 'semana' ? 'active' : '') + '" onclick="setCoachPeriod(\'semana\')">Últimos 7 dias</button>'
+    + '</div>'
+    + '<button type="button" class="btn btn-primary btn-block" onclick="generateCoachReview()">Gerar revisão</button>'
+    + (state.coachText
+      ? '<div class="hint" style="white-space:pre-line;margin-top:12px">' + esc(state.coachText) + '</div>'
+      : '<div class="hint">Revisão local, sem custo e sem enviar seus dados para fora. Não recomenda compra ou venda.</div>')
+    + '</section>';
+}
+
 function renderEvolucao(){
   const s = computeStats();
   const streakText = s.streak ? (s.streak.count + (s.streak.sign>0? ' ganhas seguidas' : ' perdidas seguidas')) : '—';
@@ -2804,6 +2873,7 @@ function renderEvolucao(){
       + statCard('Expectativa/op.', fmtBRL(s.expectancy), s.expectancy)
       + statCard('Fator de lucro', s.profitFactor==null ? '—' : s.profitFactor.toLocaleString('pt-BR',{maximumFractionDigits:2}), s.profitFactor==null ? 0 : s.profitFactor-1)
       + '</div>';
+    html += coachHtml();
     html += weeklyReviewHtml(s);
     html += renderChartSection();
     return html;
