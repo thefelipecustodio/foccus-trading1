@@ -776,10 +776,10 @@
   .row3{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; padding-bottom:14px; margin-bottom:14px; border-bottom:1px dashed var(--rule); }
   .row2 .field, .row3 .field{ border-bottom:none; padding-bottom:0; margin-bottom:0; }
   .risk-calc-title{ margin-top:18px; margin-bottom:10px; font-size:18px; line-height:1.25; }
-  .risk-calc-grid{ align-items:end; }
-  .risk-calc-grid .field{ display:flex; flex-direction:column; justify-content:flex-end; }
-  .risk-calc-grid .field label{ min-height:34px; display:flex; align-items:flex-end; }
-  .risk-calc-grid input, .risk-calc-grid select{ height:52px; }
+  .risk-calc-grid, .plan-grid{ align-items:end; }
+  .risk-calc-grid .field, .plan-grid .field{ display:flex; flex-direction:column; justify-content:flex-end; }
+  .risk-calc-grid .field label, .plan-grid .field label{ min-height:34px; display:flex; align-items:flex-end; }
+  .risk-calc-grid input, .risk-calc-grid select, .plan-grid input{ height:52px; }
 
   .btn{
     border:1px solid var(--border); background:var(--bg-input); border-radius:8px;
@@ -1141,7 +1141,7 @@
 <div id="app"></div>
 <div id="toast" class="toast">Sessão encerrada.</div>
 
-<script src="./app.js?v=20261217-3" defer></script>
+<script src="./app.js?v=20261217-4" defer></script>
 
 
 
