@@ -331,7 +331,16 @@ function iniciarRealtimeSync(){
           saveLocal();
           render();
         } else if(payload.new && payload.new.data_referencia){
-          days[payload.new.data_referencia] = rowToDay(payload.new);
+          const incoming = rowToDay(payload.new);
+          const current = days[payload.new.data_referencia] || {};
+          const comparable = function(day){
+            return JSON.stringify({
+              rotina: day.rotina || {}, diario: day.diario || '', trades: day.trades || [],
+              estudos: day.estudos || [], eventos: day.eventos || [], checklist: day.checklist || {}
+            });
+          };
+          if(comparable(current) === comparable(incoming)) return;
+          days[payload.new.data_referencia] = incoming;
           saveLocal();
           render();
         }
@@ -347,6 +356,7 @@ function iniciarRealtimeSync(){
       },
       function(payload){
         if(payload.new && payload.new.preferencias){
+          if(JSON.stringify(getCfg()) === JSON.stringify(payload.new.preferencias)) return;
           const merged = Object.assign({}, getCfg(), payload.new.preferencias);
           try{ localStorage.setItem(CFG_KEY, JSON.stringify(merged)); }catch(e){}
           applyTheme();
