@@ -36,6 +36,7 @@ const state = {
   loading:true,
   planEditing:false,
   calcOpen:false,
+  evoView:'resumo',
   collapsed:{}
 };
 
@@ -2779,31 +2780,52 @@ function weeklyReviewHtml(s){
     + item('R médio', avgR == null ? '—' : avgR.toLocaleString('pt-BR',{maximumFractionDigits:2}) + 'R')
     + '</div><div class="hint">' + esc(goal) + '</div></section>';
 }
+function setEvoView(view){
+  state.evoView = view;
+  render();
+}
+function evoTabsHtml(){
+  const tabs = [['resumo','Resumo'],['desempenho','Desempenho'],['analises','Análises']];
+  return '<div class="evo-tabs" role="tablist">' + tabs.map(function(tab){
+    return '<button type="button" role="tab" aria-selected="' + (state.evoView === tab[0]) + '" class="'
+      + (state.evoView === tab[0] ? 'active' : '') + '" onclick="setEvoView(\'' + tab[0] + '\')">'
+      + tab[1] + '</button>';
+  }).join('') + '</div>';
+}
 function renderEvolucao(){
   const s = computeStats();
   const streakText = s.streak ? (s.streak.count + (s.streak.sign>0? ' ganhas seguidas' : ' perdidas seguidas')) : '—';
-  let html = capitalCard(s) + '<div class="stat-grid">'
-    + statCard('Resultado líquido acumulado', fmtBRL(s.resultadoTotal), s.resultadoTotal)
-    + statCard('Taxa de acerto', s.winRate+'% · '+s.total+' ops')
-    + statCard('Ganho médio', fmtBRL(s.avgWin), s.avgWin)
-    + statCard('Perda média', s.avgLoss>0 ? fmtBRL(-s.avgLoss) : fmtBRL(0), -s.avgLoss)
-    + statCard('Expectativa por operação', fmtBRL(s.expectancy), s.expectancy)
-    + statCard('Fator de lucro', s.profitFactor==null ? '—' : s.profitFactor.toLocaleString('pt-BR',{maximumFractionDigits:2}), s.profitFactor==null ? 0 : s.profitFactor-1)
-    + statCard('Drawdown máximo', s.maxDrawdown>0 ? fmtBRL(-s.maxDrawdown) : fmtBRL(0), -s.maxDrawdown)
-    + statCard('Sequência atual', streakText)
-    + statCard('Dias registrados', s.allDays.length)
-    + statCard('Horas estudadas', fmtHoras(s.horasEstudadas))
-    + statCard('Dias seguidos sem STOP', sequenciaSemStop(s))
-    + '</div>';
+  let html = evoTabsHtml();
 
-  html += weeklyReviewHtml(s);
-  html += renderChartSection();
-  html += '<section class="block"><h2>Proporção Ganhas vs. Perdidas</h2>' + renderWinLossBar(s.wins, s.losses) + '</section>';
+  if(state.evoView === 'resumo'){
+    html += capitalCard(s) + '<div class="stat-grid">'
+      + statCard('Resultado acumulado', fmtBRL(s.resultadoTotal), s.resultadoTotal)
+      + statCard('Taxa de acerto', s.winRate+'% · '+s.total+' ops')
+      + statCard('Expectativa/op.', fmtBRL(s.expectancy), s.expectancy)
+      + statCard('Fator de lucro', s.profitFactor==null ? '—' : s.profitFactor.toLocaleString('pt-BR',{maximumFractionDigits:2}), s.profitFactor==null ? 0 : s.profitFactor-1)
+      + '</div>';
+    html += weeklyReviewHtml(s);
+    html += renderChartSection();
+    return html;
+  }
 
-  html += '<div class="evo-2col">'
-    + '<section class="block"><h2>Desempenho Semanal</h2>' + renderSemana() + '</section>'
-    + '<section class="block"><h2>Desempenho Mensal</h2>' + renderMes() + '</section>'
-    + '</div>';
+  if(state.evoView === 'desempenho'){
+    html += '<div class="stat-grid">'
+      + statCard('Ganho médio', fmtBRL(s.avgWin), s.avgWin)
+      + statCard('Perda média', s.avgLoss>0 ? fmtBRL(-s.avgLoss) : fmtBRL(0), -s.avgLoss)
+      + statCard('Drawdown máximo', s.maxDrawdown>0 ? fmtBRL(-s.maxDrawdown) : fmtBRL(0), -s.maxDrawdown)
+      + statCard('Sequência atual', streakText)
+      + statCard('Dias registrados', s.allDays.length)
+      + statCard('Horas estudadas', fmtHoras(s.horasEstudadas))
+      + statCard('Dias sem STOP', sequenciaSemStop(s))
+      + '</div>';
+    html += '<section class="block"><h2>Ganhas vs. Perdidas</h2>' + renderWinLossBar(s.wins, s.losses) + '</section>';
+    html += '<div class="evo-2col">'
+      + '<section class="block"><h2>Semanal</h2>' + renderSemana() + '</section>'
+      + '<section class="block"><h2>Mensal</h2>' + renderMes() + '</section>'
+      + '</div>';
+    return html;
+  }
 
   html += '<div class="evo-3col">'
     + '<section class="block"><h2>Por ativo</h2>' + renderPorAtivo(s.allTrades) + '</section>'
@@ -2822,9 +2844,9 @@ function renderEvolucao(){
       }, 'Registre operações para ver os dias da semana.', ['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo']) + '</section>'
     + '<section class="block"><h2>Por contratos</h2>' + renderAgrupado(s.allTrades, function(t){ return hasVal(t.contratos) ? String(t.contratos) + ' contrato(s)' : 'Não informado'; }, 'Informe contratos ao registrar operações.') + '</section>'
     + '</div>';
-
   return html;
 }
+
 function renderConfiguracoes(){
   return '<div class="evo-2col">' + renderSettings() + renderBackup() + '</div>';
 }
