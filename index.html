@@ -790,6 +790,12 @@
   input[type="time"]{ color-scheme:dark; }
   .plan-grid .field label{ white-space:nowrap; font-size:11px; letter-spacing:.04em; }
   .plan-card .clean-field{ border-bottom:none; padding-bottom:8px; margin-bottom:8px; }
+  .economic-sticky-head{ position:sticky; top:72px; z-index:5; display:grid; grid-template-columns:minmax(0,1fr) 90px 90px 90px; gap:12px; align-items:center; margin:0 18px 0 20px; padding:12px 14px; background:var(--bg-elevated); border:1px solid var(--border); border-bottom:none; border-radius:10px 10px 0 0; color:var(--text-dim); font-size:13px; font-weight:700; }
+  .economic-sticky-head span:first-child{ color:var(--text); text-transform:capitalize; }
+  .economic-sticky-head span:not(:first-child){ text-align:right; }
+  .focus-card .focus-clock{ font-size:42px; font-weight:800; letter-spacing:.02em; margin-top:16px; }
+  .focus-card .focus-clock span{ font-size:13px; color:var(--gold); letter-spacing:.12em; }
+  .focus-card .focus-message{ font-size:18px; line-height:1.45; color:var(--text); margin:10px 20px 16px 20px; }
   .evo-tabs{ display:flex; gap:22px; margin:0 2px 16px; border-bottom:1px solid var(--rule); }
   .evo-tabs button{ padding:10px 0; border:none; border-bottom:2px solid transparent; background:transparent; color:var(--text-dim); font:inherit; font-weight:700; cursor:pointer; }
   .evo-tabs button.active{ color:var(--text); border-bottom-color:var(--gold); }
@@ -1161,7 +1167,7 @@
 <div id="app"></div>
 <div id="toast" class="toast">Sessão encerrada.</div>
 
-<script src="./app.js?v=20261218-2" defer></script>
+<script src="./app.js?v=20261218-3" defer></script>
 
 
 

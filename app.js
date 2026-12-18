@@ -1014,7 +1014,8 @@ function economicCalendarCardHtml(){
     + '<div class="economic-calendar-head"><div><h2>' + secTitle('calendarioEconomico','Calendário Econômico') + '</h2>'
     + '<p class="economic-calendar-sub">Brasil e Estados Unidos · relevância média e alta (2 e 3 estrelas), para acompanhar o que pode mexer com WIN e WDO.</p></div>'
     + '<span class="economic-calendar-badge">★★ / ★★★</span></div>'
-    + (collapsed ? '' : '<div id="economicCalendarWidget" class="economic-calendar-widget" aria-label="Calendário econômico do Brasil e dos Estados Unidos">'
+    + (collapsed ? '' : '<div class="economic-sticky-head"><span>' + new Intl.DateTimeFormat('pt-BR',{weekday:'long',day:'numeric',month:'long'}).format(new Date()) + '</span><span>Atual</span><span>Previsão</span><span>Anterior</span></div>'
+    + '<div id="economicCalendarWidget" class="economic-calendar-widget" aria-label="Calendário econômico do Brasil e dos Estados Unidos">'
     + '</div>'
     + '<div class="economic-alerts"><div class="economic-alerts-copy"><b>Alertas de notícias</b>'
     + '<span id="economicAlertsStatus">Avisar 30 e 5 minutos antes dos eventos de 2 e 3 estrelas.</span></div>'
@@ -1561,6 +1562,33 @@ async function savePlanoDia(){
   state.planEditing = false;
   showToast('Plano do dia salvo.');
 }
+
+function focusCardHtml(date){
+  const d = days[date] || {};
+  const c = d.checklist || {};
+  const done = CHECK_ITENS.filter(function(_, i){ return checkDone(c, i); }).length;
+  const plan = planoDia(date);
+  const info = calDayInfo(date);
+  const now = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date());
+  const messages = [
+    'Disciplina primeiro: o plano manda, a emoção obedece.',
+    'Proteja o capital. Amanhã também tem pregão.',
+    'Só opere o que estiver no plano.',
+    'Resultado é consequência de processo bem executado.',
+    'Se bateu o limite, encerre. Preservar também é operar bem.'
+  ];
+  const message = messages[(new Date().getDate() + done) % messages.length];
+  return '<section class="block focus-card"><h2>Foco do pregão</h2>'
+    + '<div class="focus-clock" id="focusClock">' + now + ' <span>BRT</span></div>'
+    + '<div class="focus-message">“' + message + '”</div>'
+    + '<div class="plan-summary">'
+    + '<span class="plan-chip">Rotina <b>' + done + '/' + CHECK_ITENS.length + '</b></span>'
+    + '<span class="plan-chip">Operações <b>' + info.n + (plan.maxOps ? '/' + plan.maxOps : '') + '</b></span>'
+    + '<span class="plan-chip">STOP <b>' + fmtBRL(plan.stop) + '</b></span>'
+    + (plan.horaParar ? '<span class="plan-chip">Parar <b>' + esc(plan.horaParar) + '</b></span>' : '')
+    + '</div></section>';
+}
+
 function checklistHtml(date){
   const d = days[date] || {};
   const c = d.checklist || {};
@@ -1851,6 +1879,7 @@ function renderHoje(){
     html += '<button class="btn btn-primary btn-block" onclick="saveDia()">Salvar dia</button>';
   }
   html += '</section>';
+  html += focusCardHtml(state.selectedDate);
   html += '</div>';
 
   /* Right column: Checklist + Mercado Hoje links */
@@ -3720,7 +3749,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   });
 }
 setInterval(refreshMarketCard, 1000);
-setInterval(function(){ const el = document.getElementById('hdrClock'); if(el) el.textContent = clockText(); }, 1000);
+setInterval(function(){ const el = document.getElementById('hdrClock'); if(el) el.textContent = clockText(); const focus = document.getElementById('focusClock'); if(focus) focus.innerHTML = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date()) + ' <span>BRT</span>'; }, 1000);
 applyTheme();
 render();
 initData();
