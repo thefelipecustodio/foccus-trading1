@@ -2247,7 +2247,21 @@ async function refreshEconomicAlertsStatus(){
     const registration = await navigator.serviceWorker.ready;
     const subscription = await registration.pushManager.getSubscription();
     if(subscription && Notification.permission === 'granted'){
-      status.textContent = 'Alertas ativados neste aparelho: 30 e 5 minutos antes.';
+      status.textContent = 'Alertas ativados neste aparelho.';
+      if(sbClient){
+        const { data: prefs } = await sbClient.from('push_subscriptions')
+          .select('min_importance,countries,lead_minutes,daily_summary,quiet_start,quiet_end')
+          .eq('endpoint', subscription.endpoint).maybeSingle();
+        if(prefs){
+          const set = function(id, value){ const el = document.getElementById(id); if(el && value != null) el.value = String(value).slice(0,5) && id.indexOf('Quiet') >= 0 ? String(value).slice(0,5) : value; };
+          set('alertMinImportance', prefs.min_importance);
+          set('alertCountries', prefs.countries);
+          set('alertLeads', prefs.lead_minutes);
+          set('alertDailySummary', prefs.daily_summary ? '1' : '0');
+          set('alertQuietStart', prefs.quiet_start || '');
+          set('alertQuietEnd', prefs.quiet_end || '');
+        }
+      }
       button.textContent = 'Desativar';
       if(testButton) testButton.classList.remove('hidden');
     } else {
@@ -2275,6 +2289,7 @@ async function subscribeEconomicAlertsFresh(registration){
     endpoint: json.endpoint,
     p256dh: json.keys.p256dh,
     auth: json.keys.auth,
+    ...economicAlertPreferences(),
     user_agent: navigator.userAgent,
     updated_at: new Date().toISOString()
   }, { onConflict: 'endpoint' });
@@ -4252,8 +4267,47 @@ async function importFromText(text){
   showToast('Backup importado: '+keys.length+(keys.length===1?' dia.':' dias.'));
 }
 
+const PRESERVE_FIELD_IDS = ['diarioText','planoMeta','planoStop','planoMaxOps','planoMaxContratos','planoHoraParar','planoSetups','alertMinImportance','alertCountries','alertLeads','alertDailySummary','alertQuietStart','alertQuietEnd'];
+function captureDrafts(){
+  const drafts = {};
+  PRESERVE_FIELD_IDS.forEach(function(id){
+    const el = document.getElementById(id);
+    if(el) drafts[id] = el.value;
+  });
+  document.querySelectorAll('input[id^="t"], select[id^="t"], textarea[id^="t"]').forEach(function(el){
+    if(el.id && el.type !== 'file') drafts[el.id] = el.value;
+  });
+  const active = document.activeElement;
+  return {
+    drafts: drafts,
+    activeId: active && active.id ? active.id : null,
+    selectionStart: active && typeof active.selectionStart === 'number' ? active.selectionStart : null,
+    selectionEnd: active && typeof active.selectionEnd === 'number' ? active.selectionEnd : null,
+    scrollY: window.scrollY
+  };
+}
+function restoreDrafts(snapshot){
+  if(!snapshot) return;
+  Object.keys(snapshot.drafts).forEach(function(id){
+    const el = document.getElementById(id);
+    if(el && el.type !== 'file') el.value = snapshot.drafts[id];
+  });
+  if(snapshot.activeId){
+    const active = document.getElementById(snapshot.activeId);
+    if(active && document.contains(active)){
+      active.focus({preventScroll:true});
+      if(snapshot.selectionStart != null && active.setSelectionRange){
+        try{ active.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd); }catch(e){}
+      }
+    }
+  }
+  window.scrollTo(0, snapshot.scrollY);
+}
+let preserveNextRender = true;
 function render(){
   const app = document.getElementById('app');
+  const snapshot = preserveNextRender ? captureDrafts() : null;
+  preserveNextRender = true;
   if(state.loading){
     app.innerHTML = '<div class="app-shell">' + renderSidebar() + '<div class="workspace">' + renderTopbar() + '<main class="content"><div class="loading-screen">Sincronizando seu terminal…</div></main></div></div>' + renderMobileNav();
     return;
@@ -4276,11 +4330,13 @@ function render(){
     + renderMobileNav();
   if(state.tab==='evolucao') initChartInteraction();
   if(state.tab==='hoje'){ initEconomicCalendar(); refreshEconomicAlertsStatus(); loadNextEconomicEvent(); }
+  restoreDrafts(snapshot);
   updatePreview();
 }
 
 /* ---------- actions ---------- */
 function setTab(tab){
+  preserveNextRender = false;
   state.tab = tab;
   state.menuOpen = false;
   state.tradeFormOpen = false;
