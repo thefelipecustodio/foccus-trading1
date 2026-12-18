@@ -34,6 +34,8 @@ const state = {
   chartMode:'acumulado',
   notice:'',
   loading:true,
+  planEditing:false,
+  calcOpen:false,
   collapsed:{}
 };
 
@@ -1475,29 +1477,47 @@ function planoDiaHtml(date){
     'STOP <b>' + fmtBRL(plan.stop) + '</b>',
     plan.maxOps ? 'Ops <b>' + info.n + '/' + plan.maxOps + '</b>' : '',
     plan.maxContratos ? 'Máx. <b>' + plan.maxContratos + ' contratos</b>' : '',
-    plan.horaParar ? 'Parar <b>' + esc(plan.horaParar) + '</b>' : ''
+    plan.horaParar ? 'Parar <b>' + esc(plan.horaParar) + '</b>' : '',
+    plan.setups ? 'Setups <b>' + esc(plan.setups) + '</b>' : ''
   ].filter(Boolean);
-  let html = '<section class="block"><h2 class="sec-h">' + secTitle('planoDia','Plano do dia · disciplina e risco') + '</h2>';
+  let html = '<section class="block plan-card"><h2 class="sec-h">' + secTitle('planoDia','Plano do dia · disciplina e risco') + '</h2>';
   if(!isCollapsed('planoDia')){
     html += '<div class="plan-summary">' + chips.map(function(c){ return '<span class="plan-chip">' + c + '</span>'; }).join('') + '</div>';
-    html += '<div class="row2">'
-      + '<div class="field"><label>Meta do dia (R$)</label><input type="number" step="any" min="0" id="planMeta" value="' + (plan.meta || '') + '" placeholder="ex: 300"></div>'
-      + '<div class="field"><label>STOP do dia (R$)</label><input type="number" step="any" min="0" id="planStop" value="' + plan.stop + '"></div>'
-      + '</div><div class="row3 plan-grid">'
-      + '<div class="field"><label>Máx. operações</label><input type="number" step="1" min="0" id="planMaxOps" value="' + (plan.maxOps || '') + '" placeholder="ex: 3"></div>'
-      + '<div class="field"><label>Máx. contratos</label><input type="number" step="any" min="0" id="planMaxContratos" value="' + (plan.maxContratos || '') + '" placeholder="ex: 2"></div>'
-      + '<div class="field"><label>Parar às</label><input type="time" id="planHoraParar" value="' + esc(plan.horaParar) + '"></div>'
-      + '</div>'
-      + '<div class="field"><label>Setups permitidos (separados por vírgula)</label><input type="text" id="planSetups" value="' + esc(plan.setups) + '" placeholder="ex: rompimento, pullback"></div>'
-      + '<button type="button" class="btn btn-primary btn-block" onclick="savePlanoDia()">Salvar plano do dia</button>'
-      + '<div class="hint">O plano vale para este dia e vira padrão para os próximos. Alertas em 70%, 90% e 100% do STOP.</div>'
-      + '<h3 class="risk-calc-title">Calculadora de risco e mão</h3><div class="row3 risk-calc-grid">'
-      + '<div class="field"><label>Ativo</label><select id="calcAtivo" onchange="updateRiskCalculator()"><option value="WIN">WIN</option><option value="WDO">WDO</option></select></div>'
-      + '<div class="field"><label>Risco por operação (R$)</label><input type="number" step="any" min="0" id="calcRisco" placeholder="ex: 100" oninput="updateRiskCalculator()"></div>'
-      + '<div class="field"><label>STOP (pontos)</label><input type="number" step="any" min="0" id="calcStopPontos" placeholder="ex: 150" oninput="updateRiskCalculator()"></div>'
-      + '</div><div class="hint" id="calcResultado">Informe risco e STOP em pontos para sugerir a mão.</div>';
+    const editing = state.planEditing || !plan.salvoEm;
+    if(!editing){
+      html += '<button type="button" class="btn btn-ghost btn-block" onclick="togglePlanEditing(true)">Editar plano</button>';
+    } else {
+      html += '<div class="row2 clean-grid">'
+        + '<div class="field"><label>Meta (R$)</label><input type="number" step="any" min="0" id="planMeta" value="' + (plan.meta || '') + '" placeholder="ex: 300"></div>'
+        + '<div class="field"><label>STOP (R$)</label><input type="number" step="any" min="0" id="planStop" value="' + plan.stop + '"></div>'
+        + '</div><div class="row3 plan-grid clean-grid">'
+        + '<div class="field"><label>Máx. ops</label><input type="number" step="1" min="0" id="planMaxOps" value="' + (plan.maxOps || '') + '" placeholder="ex: 3"></div>'
+        + '<div class="field"><label>Máx. contratos</label><input type="number" step="any" min="0" id="planMaxContratos" value="' + (plan.maxContratos || '') + '" placeholder="ex: 2"></div>'
+        + '<div class="field"><label>Parar às</label><input type="time" id="planHoraParar" value="' + esc(plan.horaParar) + '"></div>'
+        + '</div>'
+        + '<div class="field clean-field"><label>Setups permitidos</label><input type="text" id="planSetups" value="' + esc(plan.setups) + '" placeholder="ex: rompimento, pullback"></div>'
+        + '<button type="button" class="btn btn-primary btn-block" onclick="savePlanoDia()">Salvar plano do dia</button>'
+        + '<div class="hint">Vale para este dia e vira padrão para os próximos. Alertas em 70%, 90% e 100% do STOP.</div>';
+    }
+    html += '<button type="button" class="risk-calc-toggle" onclick="toggleRiskCalculator()">'
+      + '<span>Calculadora de risco e mão</span><span>' + (state.calcOpen ? '▴' : '▾') + '</span></button>';
+    if(state.calcOpen){
+      html += '<div class="row3 risk-calc-grid clean-grid">'
+        + '<div class="field"><label>Ativo</label><select id="calcAtivo" onchange="updateRiskCalculator()"><option value="WIN">WIN</option><option value="WDO">WDO</option></select></div>'
+        + '<div class="field"><label>Risco/op. (R$)</label><input type="number" step="any" min="0" id="calcRisco" placeholder="ex: 100" oninput="updateRiskCalculator()"></div>'
+        + '<div class="field"><label>STOP (pontos)</label><input type="number" step="any" min="0" id="calcStopPontos" placeholder="ex: 150" oninput="updateRiskCalculator()"></div>'
+        + '</div><div class="hint" id="calcResultado">Informe risco e STOP em pontos para sugerir a mão.</div>';
+    }
   }
   return html + '</section>';
+}
+function togglePlanEditing(open){
+  state.planEditing = !!open;
+  render();
+}
+function toggleRiskCalculator(){
+  state.calcOpen = !state.calcOpen;
+  render();
 }
 
 function updateRiskCalculator(){
@@ -1535,6 +1555,7 @@ async function savePlanoDia(){
   const existing = days[state.selectedDate] || {};
   const checklist = Object.assign({}, existing.checklist || {}, {'Plano do dia escrito': true});
   await quickSave({rotina: {plano: plan}, checklist: checklist});
+  state.planEditing = false;
   showToast('Plano do dia salvo.');
 }
 function checklistHtml(date){
