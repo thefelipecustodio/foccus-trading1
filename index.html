@@ -782,6 +782,11 @@
   .risk-calc-grid input, .risk-calc-grid select, .plan-grid input{ height:52px; }
   .plan-card .plan-summary{ margin-bottom:10px; }
   .plan-card .clean-grid{ border-bottom:none; padding-bottom:8px; margin-bottom:8px; }
+  .plan-card .row2, .plan-card .row3{ grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .plan-card .row3{ grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .plan-card .field{ min-width:0; }
+  .plan-card input, .plan-card select{ width:100%; min-width:0; box-sizing:border-box; }
+  .plan-card input[type="time"]{ -webkit-appearance:none; appearance:none; padding-left:10px; padding-right:10px; }
   .plan-card .clean-field{ border-bottom:none; padding-bottom:8px; margin-bottom:8px; }
   .evo-tabs{ display:flex; gap:22px; margin:0 2px 16px; border-bottom:1px solid var(--rule); }
   .evo-tabs button{ padding:10px 0; border:none; border-bottom:2px solid transparent; background:transparent; color:var(--text-dim); font:inherit; font-weight:700; cursor:pointer; }
@@ -1148,7 +1153,7 @@
 <div id="app"></div>
 <div id="toast" class="toast">Sessão encerrada.</div>
 
-<script src="./app.js?v=20261217-7" defer></script>
+<script src="./app.js?v=20261218-1" defer></script>
 
 
 
