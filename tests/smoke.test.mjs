@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const html = fs.readFileSync('index.html', 'utf8');
-const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-assert.ok(scripts.length > 0, 'script principal presente');
-new vm.Script(scripts.at(-1), { filename: 'index-inline.js' });
+assert.ok(html.includes('./app.js'), 'app.js ligado ao index');
+const appJs = fs.readFileSync('app.js', 'utf8');
+new vm.Script(appJs, { filename: 'app.js' });
 new vm.Script(fs.readFileSync('service-worker.js', 'utf8'), { filename: 'service-worker.js' });
 
 const manifest = JSON.parse(fs.readFileSync('manifest.webmanifest', 'utf8'));
@@ -24,7 +24,7 @@ for (const marker of [
   'economicCalendarNode',
   'captureDrafts',
   "['configuracoes', 'Configurações'",
-]) assert.ok(html.includes(marker), `marcador ausente: ${marker}`);
+]) assert.ok((html + appJs).includes(marker), `marcador ausente: ${marker}`);
 
 const alerts = fs.readFileSync('supabase/functions/economic-alerts/index.ts', 'utf8');
 for (const marker of ['daily_summary', 'min_importance', 'lead_minutes', 'quiet_start', 'push_vapid_keys']) {
