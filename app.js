@@ -1483,7 +1483,7 @@ function planoDiaHtml(date){
     html += '<div class="row2">'
       + '<div class="field"><label>Meta do dia (R$)</label><input type="number" step="any" min="0" id="planMeta" value="' + (plan.meta || '') + '" placeholder="ex: 300"></div>'
       + '<div class="field"><label>STOP do dia (R$)</label><input type="number" step="any" min="0" id="planStop" value="' + plan.stop + '"></div>'
-      + '</div><div class="row3">'
+      + '</div><div class="row3 plan-grid">'
       + '<div class="field"><label>Máx. operações</label><input type="number" step="1" min="0" id="planMaxOps" value="' + (plan.maxOps || '') + '" placeholder="ex: 3"></div>'
       + '<div class="field"><label>Máx. contratos</label><input type="number" step="any" min="0" id="planMaxContratos" value="' + (plan.maxContratos || '') + '" placeholder="ex: 2"></div>'
       + '<div class="field"><label>Parar às</label><input type="time" id="planHoraParar" value="' + esc(plan.horaParar) + '"></div>'
