@@ -2154,9 +2154,17 @@ function economicCalendarCardHtml(){
     + '<div class="economic-calendar-source">Calendário fornecido pelo <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a>. Confira o horário e a divulgação antes de operar.</div>')
     + '</section>';
 }
+let economicCalendarNode = null;
+let economicCalendarTheme = null;
 function initEconomicCalendar(){
   const host = document.getElementById('economicCalendarWidget');
-  if(!host || host.dataset.loaded === '1') return;
+  if(!host) return;
+  if(economicCalendarNode && economicCalendarTheme === currentTheme()){
+    host.replaceWith(economicCalendarNode);
+    return;
+  }
+  economicCalendarNode = host;
+  economicCalendarTheme = currentTheme();
   host.dataset.loaded = '1';
   host.innerHTML = '<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div></div>';
   const script = document.createElement('script');
@@ -2178,9 +2186,14 @@ function initEconomicCalendar(){
   host.querySelector('.tradingview-widget-container').appendChild(script);
 }
 
+let nextEconomicEventCache = null;
 async function loadNextEconomicEvent(){
   const el = document.getElementById('nextEvent');
   if(!el) return;
+  if(nextEconomicEventCache && Date.now() - nextEconomicEventCache.at < 5*60*1000){
+    el.innerHTML = nextEconomicEventCache.html;
+    return;
+  }
   try{
     const response = await fetch(economicAlertsEndpoint('health'), {headers:{apikey:SUPABASE_ANON_KEY}});
     const data = await response.json();
@@ -2192,6 +2205,7 @@ async function loadNextEconomicEvent(){
     const time = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(date);
     const country = event.country === 'BR' ? 'Brasil' : (event.country === 'US' ? 'EUA' : event.country);
     el.innerHTML = '<div><b>' + esc(event.title || 'Evento econômico') + '</b><span>' + esc(country) + ' · ' + esc(time) + '</span></div><strong>' + esc(when) + '</strong>';
+    nextEconomicEventCache = {at: Date.now(), html: el.innerHTML};
   }catch(e){
     el.innerHTML = '<div><b>Próxima notícia relevante</b><span>Não foi possível carregar agora.</span></div><strong>★★ / ★★★</strong>';
   }
