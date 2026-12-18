@@ -281,10 +281,11 @@ async function flushSyncQueue(){
 window.addEventListener('online', function(){ flushSyncQueue(); render(); });
 window.addEventListener('offline', function(){ render(); });
 setInterval(function(){ flushSyncQueue(); }, 60000);
-async function persistDay(date, data){
+async function persistDay(date, data, options){
+  const shouldRender = !options || options.render !== false;
   days[date] = data;
   saveLocal();
-  render();
+  if(shouldRender) render();
 
   if(mode === 'db' && sbClient && currentUser){
     if(!navigator.onLine){
@@ -292,20 +293,20 @@ async function persistDay(date, data){
       queue[date] = {data: data, queuedAt: new Date().toISOString()};
       setSyncQueue(queue);
       showToast('Salvo neste aparelho. Sincroniza quando a conexão voltar.');
-      render();
+      if(shouldRender) render();
       return;
     }
     try{
       await StorageAdapter.salvarDiaOperacional(date, data);
       try{ localStorage.setItem(LAST_SYNC_KEY, new Date().toISOString()); }catch(e){}
-      render();
+      if(shouldRender) render();
     }catch(e){
       console.error('Erro ao sincronizar dia:', e);
       const queue = getSyncQueue();
       queue[date] = {data: data, queuedAt: new Date().toISOString()};
       setSyncQueue(queue);
       showToast('Salvo localmente e colocado na fila de sincronização.');
-      render();
+      if(shouldRender) render();
     }
   }
 }
@@ -1367,7 +1368,7 @@ function formPatch(){
   }
   return out;
 }
-async function quickSave(patch){
+async function quickSave(patch, options){
   const date = state.selectedDate;
   const existing = days[date] || {date:date, rotina:{}, diario:'', trades:[], estudos:[], eventos:[]};
   const form = formPatch();
@@ -1375,7 +1376,7 @@ async function quickSave(patch){
   const rest = Object.assign({}, patch);
   delete rest.rotina;
   const base = Object.assign({}, existing, form, rest, {date:date, rotina:rotina, updatedAt:new Date().toISOString()});
-  await persistDay(date, base);
+  await persistDay(date, base, options);
 }
 function addPrompt(p){
   const ta = document.getElementById('diarioText');
@@ -1533,11 +1534,11 @@ function checklistHtml(date){
   const done = CHECK_ITENS.filter(function(_, i){ return checkDone(c, i); }).length;
   const pct = done / n * 100;
   const title = 'Rotina / Pré-Trading · '+done+'/'+n;
-  let html = '<section class="block"><h2 class="sec-h">'+secTitle('checklist', title)+'</h2>';
+  let html = '<section class="block" id="checklistSection"><h2 class="sec-h" id="checklistTitle">'+secTitle('checklist', title)+'</h2>';
   if(!isCollapsed('checklist')){
-    html += '<div class="stop-bar"><div class="stop-fill" style="width:'+pct.toFixed(1)+'%;background:'+(done===n?'var(--green)':'var(--accent)')+'"></div></div>';
+    html += '<div class="stop-bar"><div class="stop-fill" id="checklistProgress" style="width:'+pct.toFixed(1)+'%;background:'+(done===n?'var(--green)':'var(--accent)')+'"></div></div>';
     html += CHECK_ITENS.map(function(txt, i){
-      return '<button type="button" class="check-item'+(checkDone(c,i)?' on':'')+'" onclick="toggleCheck('+i+')"><span class="check-box">'+(checkDone(c,i)?'✓':'')+'</span><span>'+txt+'</span></button>';
+      return '<button type="button" id="checkItem'+i+'" class="check-item'+(checkDone(c,i)?' on':'')+'" onclick="toggleCheck('+i+')"><span class="check-box">'+(checkDone(c,i)?'✓':'')+'</span><span>'+txt+'</span></button>';
     }).join('');
   }
   return html + '</section>';
@@ -1548,7 +1549,24 @@ async function toggleCheck(i){
   const novo = !checkDone(c, i);
   delete c[i];
   c[CHECK_ITENS[i]] = novo;
-  await quickSave({checklist: c});
+  const button = document.getElementById('checkItem' + i);
+  if(button){
+    button.classList.toggle('on', novo);
+    const box = button.querySelector('.check-box');
+    if(box) box.textContent = novo ? '✓' : '';
+  }
+  const done = CHECK_ITENS.filter(function(_, idx){ return checkDone(c, idx); }).length;
+  const progress = document.getElementById('checklistProgress');
+  if(progress){
+    progress.style.width = (done / CHECK_ITENS.length * 100).toFixed(1) + '%';
+    progress.style.background = done === CHECK_ITENS.length ? 'var(--green)' : 'var(--accent)';
+  }
+  const title = document.getElementById('checklistTitle');
+  if(title){
+    const label = title.querySelector('span');
+    if(label) label.textContent = 'Rotina / Pré-Trading · ' + done + '/' + CHECK_ITENS.length;
+  }
+  await quickSave({checklist: c}, {render:false});
 }
 function timerMs(){
   const t = state.estudoTimer;
