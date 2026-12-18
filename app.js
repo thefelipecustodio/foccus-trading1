@@ -1857,10 +1857,10 @@ function renderHoje(){
   html += '<div>';
   html += planoDiaHtml(state.selectedDate);
   html += checklistHtml(state.selectedDate);
-  html += economicCalendarCardHtml();
   html += '</div>';
 
   html += '</div>';
+  html += economicCalendarCardHtml();
   return html;
 }
 
