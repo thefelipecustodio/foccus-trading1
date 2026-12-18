@@ -1491,7 +1491,7 @@ function planoDiaHtml(date){
       + '<div class="field"><label>Setups permitidos (separados por vírgula)</label><input type="text" id="planSetups" value="' + esc(plan.setups) + '" placeholder="ex: rompimento, pullback"></div>'
       + '<button type="button" class="btn btn-primary btn-block" onclick="savePlanoDia()">Salvar plano do dia</button>'
       + '<div class="hint">O plano vale para este dia e vira padrão para os próximos. Alertas em 70%, 90% e 100% do STOP.</div>'
-      + '<h3 style="margin:16px 0 8px">Calculadora de risco e mão</h3><div class="row3">'
+      + '<h3 class="risk-calc-title">Calculadora de risco e mão</h3><div class="row3 risk-calc-grid">'
       + '<div class="field"><label>Ativo</label><select id="calcAtivo" onchange="updateRiskCalculator()"><option value="WIN">WIN</option><option value="WDO">WDO</option></select></div>'
       + '<div class="field"><label>Risco por operação (R$)</label><input type="number" step="any" min="0" id="calcRisco" placeholder="ex: 100" oninput="updateRiskCalculator()"></div>'
       + '<div class="field"><label>STOP (pontos)</label><input type="number" step="any" min="0" id="calcStopPontos" placeholder="ex: 150" oninput="updateRiskCalculator()"></div>'
