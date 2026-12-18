@@ -1026,8 +1026,6 @@ function economicCalendarCardHtml(){
     + '<div class="field"><label>Países</label><select id="alertCountries"><option value="BR,US">Brasil e EUA</option><option value="BR">Somente Brasil</option><option value="US">Somente EUA</option></select></div>'
     + '<div class="field"><label>Antecedência</label><select id="alertLeads"><option value="30,5">30 e 5 minutos</option><option value="30">Somente 30 minutos</option><option value="5">Somente 5 minutos</option></select></div>'
     + '<div class="field"><label>Resumo às 8h</label><select id="alertDailySummary"><option value="0">Não enviar</option><option value="1">Enviar resumo do dia</option></select></div>'
-    + '<div class="field"><label>Silêncio de</label><input type="time" id="alertQuietStart"></div>'
-    + '<div class="field"><label>Silêncio até</label><input type="time" id="alertQuietEnd"></div>'
     + '</div><button type="button" class="btn btn-ghost btn-sm" onclick="saveEconomicAlertPreferences()">Salvar preferências</button>'
     + '<div class="economic-calendar-source">Calendário fornecido pelo <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a>. Confira o horário e a divulgação antes de operar.</div>')
     + '</section>';
@@ -1852,7 +1850,6 @@ function renderHoje(){
     + '</div>';
 
   /* Main 2-column desktop workspace */
-  html += '<div class="next-event" id="nextEvent"><div><b>Próxima notícia relevante</b><span>Carregando calendário…</span></div><strong>★★ / ★★★</strong></div>';
   html += '<div class="home-main-grid">';
 
   /* Left column: Operações + Diário */
