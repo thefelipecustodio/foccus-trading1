@@ -3741,8 +3741,37 @@ window.addEventListener('appinstalled', function(){
   if (installAppButton) installAppButton.classList.add('hidden');
 });
 if ('serviceWorker' in navigator && window.isSecureContext) {
-  window.addEventListener('load', function(){
-    navigator.serviceWorker.register('service-worker.js', { scope: './' }).catch(function(){});
+  let refreshingForUpdate = false;
+  navigator.serviceWorker.addEventListener('controllerchange', function(){
+    if (refreshingForUpdate) return;
+    refreshingForUpdate = true;
+    window.location.reload();
+  });
+  window.addEventListener('load', async function(){
+    try {
+      const registration = await navigator.serviceWorker.register('service-worker.js', { scope: './', updateViaCache: 'none' });
+      const showUpdate = function(worker){
+        if (!worker || document.getElementById('appUpdateBanner')) return;
+        const banner = document.createElement('div');
+        banner.id = 'appUpdateBanner';
+        banner.className = 'app-update-banner';
+        banner.innerHTML = '<span>Nova versão do Foccus disponível.</span><button type="button">Atualizar agora</button>';
+        banner.querySelector('button').addEventListener('click', function(){ worker.postMessage({ type: 'SKIP_WAITING' }); });
+        document.body.appendChild(banner);
+      };
+      if (registration.waiting) showUpdate(registration.waiting);
+      registration.addEventListener('updatefound', function(){
+        const worker = registration.installing;
+        if (!worker) return;
+        worker.addEventListener('statechange', function(){
+          if (worker.state === 'installed' && navigator.serviceWorker.controller) showUpdate(worker);
+        });
+      });
+      const check = function(){ registration.update().catch(function(){}); };
+      check();
+      setInterval(check, 5 * 60 * 1000);
+      document.addEventListener('visibilitychange', function(){ if (!document.hidden) check(); });
+    } catch (e) {}
   });
 }
 setInterval(refreshMarketCard, 1000);

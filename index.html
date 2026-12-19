@@ -756,7 +756,9 @@
   .next-event b{ display:block; } .next-event span{ color:var(--text-dim); font-size:13px; } .next-event strong{ color:var(--gold); white-space:nowrap; }
   @media (max-width:640px){
     .economic-calendar-widget{ height:560px; }
-    .economic-sticky-head{ top:64px; grid-template-columns:minmax(0,1fr) 42px 52px 56px; gap:5px; margin-left:14px; margin-right:18px; padding:10px 12px 10px 8px; font-size:11px; }
+    .app-update-banner{ position:fixed; left:16px; right:16px; bottom:16px; z-index:999; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-radius:14px; background:var(--bg-elevated); border:1px solid var(--gold); box-shadow:var(--shadow); }
+  .app-update-banner button{ border:none; border-radius:10px; padding:11px 16px; background:var(--gold); color:#1b1400; font-weight:800; }
+  .economic-sticky-head{ top:64px; grid-template-columns:minmax(0,1fr) 42px 52px 56px; gap:5px; margin-left:14px; margin-right:18px; padding:10px 12px 10px 8px; font-size:11px; }
     .economic-sticky-head span:first-child{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   }
 
@@ -1171,7 +1173,7 @@
 <div id="app"></div>
 <div id="toast" class="toast">Sessão encerrada.</div>
 
-<script src="./app.js?v=20261218-8" defer></script>
+<script src="./app.js?v=20261218-9" defer></script>
 
 
 
