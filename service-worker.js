@@ -1,4 +1,4 @@
-const CACHE_NAME = 'foccus-trading-v4';
+const CACHE_NAME = 'foccus-trading-v5';
 const APP_SHELL = [
   './',
   './index.html',
@@ -15,6 +15,8 @@ self.addEventListener('install', (event) => {
       .then(() => self.skipWaiting())
   );
 });
+
+self.addEventListener('message', (event) => { if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting(); });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
