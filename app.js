@@ -798,6 +798,7 @@ function renderSidebar(){
     + '<button class="theme-switch'+(dark?' is-dark':'')+'" role="switch" aria-checked="'+(dark?'true':'false')+'" aria-label="Alternar tema" onclick="toggleTheme()"><span class="knob">'+(dark?MOON_ICON:SUN_ICON)+'</span></button></div>'
     + '<div class="sb-ctrl"><span>Data e relógio</span>'
     + '<button class="theme-switch info-switch'+(infoOn?' is-on':'')+'" role="switch" aria-checked="'+(infoOn?'true':'false')+'" aria-label="Mostrar ou ocultar data e relógio" onclick="toggleInfo()"><span class="knob"></span></button></div>'
+    + '<div id="appUpdateField" class="app-update-field hidden"></div>'
     + '<div class="sb-status"><span class="sb-dot" style="'+(mode==='db'?'':'background:var(--gold);box-shadow:none;')+'"></span><span>'+esc(syncStatusText())+'</span></div>'
     + userFooter
     + '</div></aside>';
@@ -3755,8 +3756,16 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
         const banner = document.createElement('div');
         banner.id = 'appUpdateBanner';
         banner.className = 'app-update-banner';
-        banner.innerHTML = '<span>Nova versão do Foccus disponível.</span><button type="button">Atualizar agora</button>';
-        banner.querySelector('button').addEventListener('click', function(){ worker.postMessage({ type: 'SKIP_WAITING' }); });
+        banner.innerHTML = '<div><b>Nova versão disponível</b><span>Toque para atualizar o Foccus.</span></div><button type="button">Atualizar</button>';
+        const field = document.getElementById('appUpdateField');
+        if (field) { field.classList.remove('hidden'); field.innerHTML = '<b>Atualização disponível</b><button type="button">Atualizar agora</button>'; }
+        const startUpdate = function(){
+          banner.innerHTML = '<div class="app-update-progress"><b>Atualizando…</b><span>Aguarde alguns segundos.</span><div class="app-update-bar"><i></i></div></div>';
+          worker.postMessage({ type: 'SKIP_WAITING' });
+          setTimeout(function(){ window.location.reload(); }, 4000);
+        };
+        banner.querySelector('button').addEventListener('click', startUpdate);
+        if (field) field.querySelector('button').addEventListener('click', startUpdate);
         document.body.appendChild(banner);
       };
       if (registration.waiting) showUpdate(registration.waiting);
