@@ -1,4 +1,4 @@
-const CACHE_NAME = 'foccus-trading-v9';
+const CACHE_NAME = 'foccus-trading-v10';
 const APP_SHELL = [
   './',
   './index.html',
