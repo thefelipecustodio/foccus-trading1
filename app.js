@@ -3727,9 +3727,30 @@ window.addEventListener('beforeinstallprompt', function(event){
   deferredInstallPrompt = event;
   if (installAppButton) installAppButton.classList.remove('hidden');
 });
+const isIosDevice = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandaloneApp = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+if (isIosDevice && !isStandaloneApp && installAppButton) installAppButton.classList.remove('hidden');
+function showIosInstallHelp(){
+  const old = document.getElementById('ios-install-help');
+  if (old) old.remove();
+  const box = document.createElement('div');
+  box.id = 'ios-install-help';
+  box.setAttribute('role','dialog');
+  box.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:20px;';
+  box.innerHTML = '<div style="max-width:420px;width:100%;background:#14181f;color:#f2ead8;border:1px solid #c8962e;border-radius:16px;padding:22px;font-family:inherit;">'
+    + '<h3 style="margin:0 0 12px;font-size:18px;">Instalar no iPhone/iPad</h3>'
+    + '<ol style="margin:0 0 16px;padding-left:20px;line-height:1.7;font-size:15px;">'
+    + '<li>Toque no botão <b>Compartilhar</b> do Safari (quadrado com seta para cima).</li>'
+    + '<li>Role e toque em <b>Adicionar à Tela de Início</b>.</li>'
+    + '<li>Toque em <b>Adicionar</b> no canto superior.</li></ol>'
+    + '<p style="margin:0 0 16px;font-size:14px;opacity:.85;">O Foccus vai aparecer como aplicativo na sua tela inicial.</p>'
+    + '<button type="button" id="ios-install-close" style="width:100%;padding:12px;border:0;border-radius:10px;background:#c8962e;color:#14181f;font-weight:700;font-size:15px;">Entendi</button></div>';
+  document.body.appendChild(box);
+  box.addEventListener('click', function(e){ if (e.target === box || e.target.id === 'ios-install-close') box.remove(); });
+}
 if (installAppButton) {
   installAppButton.addEventListener('click', async function(){
-    if (!deferredInstallPrompt) return;
+    if (!deferredInstallPrompt) { if (isIosDevice) showIosInstallHelp(); return; }
     deferredInstallPrompt.prompt();
     await deferredInstallPrompt.userChoice;
     deferredInstallPrompt = null;
